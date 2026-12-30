@@ -2560,7 +2560,7 @@ private extension SettingsViewController {
 
         let subLabel = UILabel()
         subLabel.translatesAutoresizingMaskIntoConstraints = false
-        subLabel.text = "✨ Tùy chỉnh & quản lý trải nghiệm cài đặt ứng dụng của bạn"
+        subLabel.text = "✨ Tùy chỉnh & quản lý trải nghiệm cài đặt của bạn"
         subLabel.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
         subLabel.textColor = CSSTheme.alwaysWhite.withAlphaComponent(0.95)
         subLabel.textAlignment = .center
