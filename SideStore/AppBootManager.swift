@@ -26,8 +26,59 @@ public final class AppBootManager {
         get { lock.withLock { cachedNeedsSideJITPrompt } }
         set { lock.withLock { cachedNeedsSideJITPrompt = newValue } }
     }
+
+    private var foregroundSyncObserver: NSObjectProtocol?
     
-    private init() {}
+    private init() {
+        foregroundSyncObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard UIApplication.shared.applicationState == .active else { return }
+            self?.triggerGoldenKeyForegroundWarmup()
+        }
+    }
+
+    private nonisolated func triggerGoldenKeyForegroundWarmup() {
+        Task.detached(priority: .utility) {
+            final class WarmupTaskBox: @unchecked Sendable {
+                private let lock = NSLock()
+                private var id: UIBackgroundTaskIdentifier = .invalid
+                func set(_ newID: UIBackgroundTaskIdentifier) { lock.withLock { id = newID } }
+                func take() -> UIBackgroundTaskIdentifier {
+                    lock.withLock {
+                        let current = id
+                        id = .invalid
+                        return current
+                    }
+                }
+            }
+
+            let box = WarmupTaskBox()
+            let taskID = await MainActor.run {
+                UIApplication.shared.beginBackgroundTask(withName: "com.sidestore.anisette.golden-prebake") {
+                    let expiredID = box.take()
+                    if expiredID != .invalid {
+                        UIApplication.shared.endBackgroundTask(expiredID)
+                    }
+                }
+            }
+            box.set(taskID)
+
+            AnisetteBackgroundFileProtection.relaxSideStoreIdentityDirectories()
+            _ = AnisetteConfigManager.shared.currentIdentitySnapshot()
+            await AnisetteServersManager.shared.ensureEmergencyBackupOnForegroundOpen()
+            await AnisetteProvider.prebakeIdentitiesForAllAliveServersInForeground()
+
+            let finishedID = box.take()
+            if finishedID != .invalid {
+                await MainActor.run {
+                    UIApplication.shared.endBackgroundTask(finishedID)
+                }
+            }
+        }
+    }
     
 
     public nonisolated func startMinimuxer(pairingFile: String) async throws {
@@ -45,9 +96,14 @@ public final class AppBootManager {
         // Validate the pairing by trying to fetch the UDID
         do {
             debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection starting...")
-            let deviceUDID = try await fetchUDID(forceLive: true)
-            debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection test SUCCEEDED. UDID: \(deviceUDID)")
-            self.needsPairingPrompt = false
+            if let udid = try? await fetchUDID(forceLive: false), !udid.isEmpty {
+                debugLog("[AppBootManager] startMinimuxer(): Minimuxer cached UDID available. UDID: \(udid)")
+                self.needsPairingPrompt = false
+            } else if !CellularRefreshManager.shared.isShortcutTwoStageMode {
+                let deviceUDID = try await fetchUDID(forceLive: true)
+                debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection test SUCCEEDED. UDID: \(deviceUDID)")
+                self.needsPairingPrompt = false
+            }
         } catch {
             if case MinimuxerError.invalidPairing = error {
                 debugLog("[AppBootManager] startMinimuxer(): Minimuxer fetchUDID() based connection test FAILED. \(error)")
@@ -107,46 +163,30 @@ public final class AppBootManager {
     public nonisolated func performBootSequence() async {
         debugLog("[AppBootManager] performBootSequence() entered")
         defer { debugLog("[AppBootManager] performBootSequence() exited") }
-        
-        async let jitCheck: Void = {
-            debugLog("[AppBootManager] performBootSequence(): JIT check starting")
-            defer { debugLog("[AppBootManager] performBootSequence(): JIT check completed") }
-            if #available(iOS 17, *), !UserDefaults.standard.isSideJITServerEnabled {
-                do {
-                    try await SideJITManager.shared.isSideJITServerDetected()
-                    self.needsSideJITPrompt = true
-                } catch {
-                    debugLog("[AppBootManager] Cannot find sideJITServer")
-                }
-            }
-            
-            if #available(iOS 17, *), UserDefaults.standard.isSideJITServerEnabled {
-                await SideJITManager.shared.askForNetwork()
-                debugLog("[AppBootManager] SideJITServer Enabled")
-            }
-        }()
-        
-        async let minimuxerCheck: Void = {
-            debugLog("[AppBootManager] performBootSequence(): Minimuxer check starting")
-            defer { debugLog("[AppBootManager] performBootSequence(): Minimuxer check completed") }
-            
-            debugLog("[AppBootManager] Migrating pairing files if needed...")
-            PairingFileManager.shared.migratePairingFilesIfNeeded()
-            
-            guard let pf = PairingFileManager.shared.fetchPairingFile() else {
-                #if !targetEnvironment(simulator)
-                self.needsPairingPrompt = true
-                #endif
-                return
-            }
 
-            do {
-                try await self.startMinimuxer(pairingFile: pf)
-            } catch {
-                debugLog("[AppBootManager] Failed to start minimuxer: \(error)")
-            }
-        }()
+        AnisetteBackgroundFileProtection.relaxSideStoreIdentityDirectories()
+        _ = AnisetteConfigManager.shared.currentIdentitySnapshot()
+        let isForegroundActive = await MainActor.run {
+            UIApplication.shared.applicationState == .active
+        }
+        if isForegroundActive {
+            self.triggerGoldenKeyForegroundWarmup()
+        }
+
+        debugLog("[AppBootManager] Migrating pairing files if needed...")
+        PairingFileManager.shared.migratePairingFilesIfNeeded()
         
-        _ = await (jitCheck, minimuxerCheck)
+        guard let pf = PairingFileManager.shared.fetchPairingFile() else {
+            #if !targetEnvironment(simulator)
+            self.needsPairingPrompt = true
+            #endif
+            return
+        }
+
+        do {
+            try await self.startMinimuxer(pairingFile: pf)
+        } catch {
+            debugLog("[AppBootManager] Failed to start minimuxer: \(error)")
+        }
     }
 }
