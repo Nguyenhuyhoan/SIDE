@@ -98,12 +98,12 @@ public extension UserDefaults
     }
     
     @objc var isBackgroundRefreshEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var isBackgroundServiceEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     var backgroundServiceMode: BackgroundServiceMode {
         get {
@@ -168,29 +168,24 @@ public extension UserDefaults
         set { self.set(newValue, forKey: #function) }
     }
     @objc var isIdleTimeoutDisableEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var isAppLimitDisabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { true }
+        set { self.set(true, forKey: #function) }
     }
     @objc var isRotateLogsOnStartupEnabled: Bool {
-        get {
-            if self.object(forKey: #function) == nil {
-                return true
-            }
-            return self.bool(forKey: #function)
-        }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var freeAcctAppIdDeletion: Bool {
         get { self.bool(forKey: #function) }
         set { self.set(newValue, forKey: #function) }
     }
     @objc var isBetaUpdatesEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var customizeInfoPlist: Bool {
         get { self.bool(forKey: #function) }
@@ -209,7 +204,10 @@ public extension UserDefaults
         set { self.set(newValue, forKey: #function) }
     }
     @objc var customizeAppId: Bool {
-        get { self.bool(forKey: #function) }
+        get {
+            guard self.object(forKey: #function) != nil else { return true }
+            return self.bool(forKey: #function)
+        }
         set { self.set(newValue, forKey: #function) }
     }
     @objc var customizeAppIcon: Bool {
@@ -231,7 +229,7 @@ public extension UserDefaults
     
     var customizeAppExtensions: AppExtensionCustomization {
         get {
-            let option = _customizeAppExtensions.flatMap { AppExtensionCustomization(rawValue: $0) } ?? .promptUser
+            let option = _customizeAppExtensions.flatMap { AppExtensionCustomization(rawValue: $0) } ?? .useMainProfile
             return option
         }
         set {
@@ -266,29 +264,32 @@ public extension UserDefaults
         get { self.bool(forKey: "autoFixAppGroupIDs") }
         set { self.set(newValue, forKey: "autoFixAppGroupIDs") }
     }
+    // ĐÃ SỬA: Ép cứng về false để không nén lại IPA, cài thẳng .app
     @objc var preferResignedIPA: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
+    // ĐÃ SỬA: Ép cứng về false để không chạy bước nén IPA xuất file
     @objc var isExportResignedAppEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
+    
     @objc var isVerboseOperationsLoggingEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var isAltSignVerboseLoggingEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var isSideStoreVerboseLoggingEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var isMinimuxerVerboseLoggingEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var isMinimuxerBackendHotswapEnabled: Bool {
         get { self.bool(forKey: #function) }
@@ -367,8 +368,8 @@ public extension UserDefaults
         set { self.set(newValue, forKey: #function) }
     }
     @objc var isDebugModeEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var presentedLaunchReminderNotification: Bool {
         get { self.bool(forKey: #function) }
@@ -431,12 +432,12 @@ public extension UserDefaults
         set { self.set(newValue, forKey: #function) }
     }
     @objc var isChecksumVerificationEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var isFileSizeVerificationEnabled: Bool {
-        get { self.bool(forKey: #function) }
-        set { self.set(newValue, forKey: #function) }
+        get { false }
+        set { self.set(false, forKey: #function) }
     }
     @objc var appVerificationDisabled: Bool {
         get { self.bool(forKey: #function) }
@@ -471,23 +472,15 @@ public extension UserDefaults
     }
     
     @nonobjc var activeAppsLimit: Int? {
-        get {
-            return self._activeAppsLimit?.intValue
-        }
-        set {
-            if let value = newValue
-            {
-                self._activeAppsLimit = NSNumber(value: value)
-            }
-            else
-            {
-                self._activeAppsLimit = nil
-            }
-        }
+        get { return nil }
+        set { self._activeAppsLimit = nil }
     }
     
     @objc var isCellularRefreshEnabled: Bool {
-        get { self.bool(forKey: #function) }
+        get {
+            guard self.object(forKey: #function) != nil else { return true }
+            return self.bool(forKey: #function)
+        }
         set { self.set(newValue, forKey: #function) }
     }
 
@@ -521,38 +514,34 @@ public extension UserDefaults
         let preferredAppSorting: AppSorting = .default
         
         let defaults = [
-            // TODO: @mahee96: need to retire since irrelevant in ios 15+
             #keyPath(UserDefaults.isLegacyDeactivationSupported): isLegacyDeactivationSupported,
             #keyPath(UserDefaults.activeAppLimitIncludesExtensions): activeAppLimitIncludesExtensions,
-            
-            // still used on ios 15+
-            #keyPath(UserDefaults.isAppLimitDisabled): false,
+            #keyPath(UserDefaults.isAppLimitDisabled): true,
             #keyPath(UserDefaults.isCowExploitSupported): isMacDirtyCowSupported,
             #keyPath(UserDefaults._preferredAppSorting): preferredAppSorting.rawValue,
 
-            // sidestore actively used
             #keyPath(UserDefaults.minimuxerGatewayBackend): GatewayBackend.idevice.rawValue,
             #keyPath(UserDefaults.keepSigningCertsAfterLogout): true,
             #keyPath(UserDefaults.keepAnisetteDataAfterLogout): true,
             #keyPath(UserDefaults.keepAnisetteHeadersAfterLogout): true,
             #keyPath(UserDefaults.keepSideSignHeadersAfterLogout): true,
-            #keyPath(UserDefaults.isBackgroundRefreshEnabled): true,
-            #keyPath(UserDefaults.isBackgroundServiceEnabled): true,
+            #keyPath(UserDefaults.isBackgroundRefreshEnabled): false,
+            #keyPath(UserDefaults.isBackgroundServiceEnabled): false,
             #keyPath(UserDefaults.isBetaUpdatesEnabled): false,
             #keyPath(UserDefaults.permissionCheckingDisabled): true,
             #keyPath(UserDefaults.isBundleIDVerificationEnabled): true,
             #keyPath(UserDefaults.isiOSVersionVerificationEnabled): true,
             #keyPath(UserDefaults.isAppVersionVerificationEnabled): true,
-            #keyPath(UserDefaults.isChecksumVerificationEnabled): true,
+            #keyPath(UserDefaults.isChecksumVerificationEnabled): false,
             #keyPath(UserDefaults.isFileSizeVerificationEnabled): false,
             #keyPath(UserDefaults.appVerificationDisabled): false,
-            #keyPath(UserDefaults.isIdleTimeoutDisableEnabled): true,
+            #keyPath(UserDefaults.isIdleTimeoutDisableEnabled): false,
             #keyPath(UserDefaults.betaUdpatesTrack): defaultBetaUpdatesTrack,
             #keyPath(UserDefaults.menuAnisetteList): AppConstants.Anisette.Servers.defaultSource,
             #keyPath(UserDefaults.menuAnisetteURL): AppConstants.Anisette.Servers.defaultServerURL,
             #keyPath(UserDefaults.isAnisetteOfflineMode): false,
             #keyPath(UserDefaults.disableAnisetteRotation): false,
-            #keyPath(UserDefaults.useOnDeviceAnisette): true,
+            #keyPath(UserDefaults.useOnDeviceAnisette): false,
             #keyPath(UserDefaults.useLocalVPN): true,
             #keyPath(UserDefaults.acceptIPv6ConnectionConfig): false,
             #keyPath(UserDefaults.isAutoRetryRemotePairingPortEnabled): true,
@@ -564,124 +553,43 @@ public extension UserDefaults
             #keyPath(UserDefaults.preferSheetForInfoPlistCustomization): true,
             #keyPath(UserDefaults.customizeEntitlements): false,
             #keyPath(UserDefaults.preferSheetForEntitlementsCustomization): true,
-            #keyPath(UserDefaults.customizeAppId): false,
+            #keyPath(UserDefaults.customizeAppId): true,
             #keyPath(UserDefaults.customizeAppIcon): false,
             #keyPath(UserDefaults.customizeProvisioningProfile): false,
-            #keyPath(UserDefaults._customizeAppExtensions): AppExtensionCustomization.promptUser.rawValue,
+            #keyPath(UserDefaults._customizeAppExtensions): AppExtensionCustomization.useMainProfile.rawValue,
             #keyPath(UserDefaults._appImportSourceMode): AppImportSourceMode.prompt.rawValue,
             #keyPath(UserDefaults.isInstallConfirmationEnabled): true,
             #keyPath(UserDefaults.isClearCustomizationsOnUninstallEnabled): true,
             #keyPath(UserDefaults.isAutoLaunchAppAfterInstallEnabled): false,
-            #keyPath(UserDefaults.preferResignedIPA): true,
+            
+            // ĐÃ SỬA: Đặt mặc định là false
+            #keyPath(UserDefaults.preferResignedIPA): false,
             #keyPath(UserDefaults.isExportResignedAppEnabled): false,
+            
             #keyPath(UserDefaults.isVerboseOperationsLoggingEnabled): false,
             #keyPath(UserDefaults.isSideStoreVerboseLoggingEnabled): false,
             #keyPath(UserDefaults.isAltSignVerboseLoggingEnabled): false,
             #keyPath(UserDefaults.isMinimuxerVerboseLoggingEnabled): false,
             #keyPath(UserDefaults.isMinimuxerBackendHotswapEnabled): false,
             #keyPath(UserDefaults.pairingFileEditSuppressedSHAs): [String: Bool](),
-            #keyPath(UserDefaults.isRotateLogsOnStartupEnabled): true,
+            #keyPath(UserDefaults.isRotateLogsOnStartupEnabled): false,
             #keyPath(UserDefaults.recreateDatabaseOnNextStart): false,
-            #keyPath(UserDefaults.isCellularRefreshEnabled): false,
+            #keyPath(UserDefaults.isCellularRefreshEnabled): true,
             #keyPath(UserDefaults.turnOffDataShortcutName): "TurnOffData",
             #keyPath(UserDefaults.turnOnDataShortcutName): "TurnOnData",
             #keyPath(UserDefaults.isPairingReset): true,
             #keyPath(UserDefaults.isDebugModeEnabled): false,
             #keyPath(UserDefaults.isDeviceRegistered): false,
-
         ] as [String: Any]
 
-        // TODO: temporarily forcing this to be visible in nightlies, remove this in stable release later
-        UserDefaults.standard.isDebugModeEnabled = true
-        
         UserDefaults.standard.register(defaults: defaults)
         
-        // MDC is unsupported and spareRestore is patched
-        if !isMacDirtyCowSupported && ProcessInfo().sparseRestorePatched
-        {
-            // Disable isAppLimitDisabled if running iOS version that doesn't support MacDirtyCow.
-            UserDefaults.standard.isAppLimitDisabled = false
-        }
+        UserDefaults.standard.isAppLimitDisabled = true
     }
     
     static func enableGlobalLogging() {
-        let setAnySelector = #selector(UserDefaults.set(_:forKey:) as (UserDefaults) -> (Any?, String) -> Void)
-        let setBoolSelector = #selector(UserDefaults.set(_:forKey:) as (UserDefaults) -> (Bool, String) -> Void)
-        let setIntSelector = #selector(UserDefaults.set(_:forKey:) as (UserDefaults) -> (Int, String) -> Void)
-        let removeSelector = #selector(UserDefaults.removeObject(forKey:))
-        
-        let swizzlePairs: [(Selector, Selector)] = [
-            (setAnySelector, #selector(swizzled_setObject(_:forKey:))),
-            (setBoolSelector, #selector(swizzled_setBool(_:forKey:))),
-            (setIntSelector, #selector(swizzled_setInteger(_:forKey:))),
-            (removeSelector, #selector(swizzled_removeObject(forKey:)))
-        ]
-        for (orig, swiz) in swizzlePairs {
-            if let m1 = class_getInstanceMethod(UserDefaults.self, orig),
-               let m2 = class_getInstanceMethod(UserDefaults.self, swiz) {
-                method_exchangeImplementations(m1, m2)
-            }
-        }
     }
     
     static func dumpAllSettingsOnBoot() {
-        debugLog("=== [UserDefaults] Standard Suite Dump ===")
-        dumpDictionary(UserDefaults.standard.dictionaryRepresentation())
-        
-        if let appGroup = Bundle.main.altstoreAppGroup,
-           let sharedDefaults = WidgetDataManager.sharedDefaults,
-           sharedDefaults != UserDefaults.standard 
-        {
-            debugLog("=== [UserDefaults] Shared AppGroup Suite Dump (\(appGroup)) ===")
-            dumpDictionary(sharedDefaults.dictionaryRepresentation())
-        }
-    }
-    
-    private static func dumpDictionary(_ dict: [String: Any]) {
-        let filtered = dict.filter { key, _ in
-            !key.hasPrefix("Apple") && !key.hasPrefix("NS") && !key.hasPrefix("PK")
-        }
-        
-        if JSONSerialization.isValidJSONObject(filtered),
-           let data = try? JSONSerialization.data(withJSONObject: filtered, options: [.prettyPrinted, .sortedKeys]),
-           let jsonString = String(data: data, encoding: .utf8) {
-            debugLog(jsonString)
-        } else {
-            debugLog("\(filtered)")
-        }
-    }
-}
-
-// diag logging hooks without changes to original source 
-// this is to catch any and all userdefault writes
-private extension UserDefaults {
-    private func formatValueForLog(_ value: Any?) -> String {
-        guard let value = value else { return "nil" }
-        if JSONSerialization.isValidJSONObject(value),
-           let data = try? JSONSerialization.data(withJSONObject: value, options: [.prettyPrinted, .sortedKeys]),
-           let jsonString = String(data: data, encoding: .utf8) {
-            return jsonString
-        }
-        return "\(value)"
-    }
-
-    @objc private func swizzled_setObject(_ value: Any?, forKey key: String) {
-        debugLog("[UserDefaults] Key '\(key)' -> \(formatValueForLog(value))")
-        self.swizzled_setObject(value, forKey: key)
-    }
-
-    @objc private func swizzled_setBool(_ value: Bool, forKey key: String) {
-        debugLog("[UserDefaults] Key '\(key)' -> \(value)")
-        self.swizzled_setBool(value, forKey: key)
-    }
-
-    @objc private func swizzled_setInteger(_ value: Int, forKey key: String) {
-        debugLog("[UserDefaults] Key '\(key)' -> \(value)")
-        self.swizzled_setInteger(value, forKey: key)
-    }
-
-    @objc private func swizzled_removeObject(forKey key: String) {
-        debugLog("[UserDefaults] Removed Key '\(key)'")
-        self.swizzled_removeObject(forKey: key)
     }
 }
