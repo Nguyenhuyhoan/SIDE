@@ -343,7 +343,7 @@ private struct FeaturedAppItem: Codable, Equatable, Sendable {
         let mb = Double(sizeBytes) / (1024.0 * 1024.0)
         if mb >= 1024.0 {
             return String(format: "%.2f GB", mb / 1024.0)
-        } else if mb >= 10.0 {
+        } else if mb >= 1.0 {
             return String(format: "%.1f MB", mb)
         } else {
             return String(format: "%.2f MB", mb)
@@ -1046,24 +1046,25 @@ private final class FeaturedSmartRepoStoreManager {
 
     static let pinnedTopApps: [FeaturedAppItem] = [
         FeaturedAppItem(
-            uniqueKey: "pinned|com.lara.f2|2.0|https://ipaa.pages.dev/lara.ipa",
+            uniqueKey: "pinned|com.example.calk1.lara|1.0.26|https://ipaa.pages.dev/lara.ipa",
             name: "Lara F2",
-            bundleIdentifier: "com.lara.f2",
-            developerName: "Lara Team",
-            version: "2.0",
+            bundleIdentifier: "com.example.calk1.lara",
+            developerName: "Pauyedin Yedil",
+            version: "1.0.26",
             versionDateString: "2025-05-01",
             downloadURL: URL(string: "https://ipaa.pages.dev/lara.ipa")!,
-            iconURL: nil,
-            sizeBytes: 0,
+            iconURL: URL(string: "https://ipaa.pages.dev/SiidaStore/Pic/Lara.png"),
+            sizeBytes: 8_912_896,
             subtitle: "Bản IPA tối ưu sẵn • Tải trực tiếp tốc độ cao",
             localizedDescription: """
-            Lara F2 — Phiên bản IPA được đóng gói tối ưu, hỗ trợ tải trực tiếp tốc độ cao và ký cài đặt ngay trên iOS.
-
-            • Tương thích tốt khi ký và cài đặt qua SideStore / AltStore.
-            • Hướng dẫn nhanh: Bấm “TẢI VỀ IPA” để tải file về máy, sau đó bấm “KÝ APP” để tiến hành cài đặt.
-            • Lưu ý: Giữ kết nối mạng ổn định trong quá trình tải và ký ứng dụng để tránh lỗi gián đoạn.
+            1. Phiên bản iOS hỗ trợ: iOS 27.0 – 27.2.1
+            2. Tính năng chính:
+            - Đổi phông chữ, bật hiệu ứng màn hình chính (như Cylinder, Snow).
+            - Quản lý tệp nâng cao: Duyệt và chỉnh sửa các tệp hệ thống cơ bản phục vụ nghiên cứu.
+            - Hỗ trợ gỡ giới hạn 3 ứng dụng sideload.
+            - Chặn cập nhật OTA.
             """,
-            sourceName: "Đề Xuất Nổi Bật",
+            sourceName: "Đề Xuất Nổi Bật Của SideStore Mod",
             sourceURLString: "https://ipaa.pages.dev/lara.ipa",
             tintHex: "#007AFF"
         )
