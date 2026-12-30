@@ -21,20 +21,20 @@ public enum AppExtensionCustomization: String, CaseIterable, Identifiable, Senda
     public var displayName: String {
         switch self {
         case .promptUser:
-            return "Prompt User"
+            return "Ask Every Time"
         case .removeAll:
-            return "Remove All"
+            return "Remove All App Extensions"
         case .keepAll:
-            return "Keep All"
+            return "Keep All (Register App IDs)"
         case .useMainProfile:
-            return "Use Main Profile"
+            return "Keep All (Use Main Profile)"
         }
     }
 
     var fixedDecision: ExtensionRemovalDecision? {
         switch self {
         case .promptUser:
-            return nil
+            return .keepAll(useMainProfile: true)
         case .removeAll:
             return .removeAll
         case .keepAll:
@@ -68,26 +68,24 @@ final class RemoveAppExtensionsOperation: BasePipelineOperation<InstallAppOperat
             throw OperationError.invalidParameters("RemoveAppExtensionsOperation: context.appBundle is nil")
         }
         
+        // Luôn bật cờ useMainProfile = true để mọi App Extensions dùng chung 1 ID chính duy nhất
+        self.context.useMainProfile = true
+
         // target App Bundle doesn't contain extensions so don't bother
         guard !targetAppBundle.appExtensions.isEmpty else {
             self.setProgress(100)
             return targetAppBundle
         }
-        
+
         self.setProgress(30)
-        let excessExtensions = processExtensionsInfo(from: targetAppBundle, localAppExtensions: localAppExtensions)
-        
-        let handler = self.context.handler.extensionRemovalHandler
+        _ = processExtensionsInfo(from: targetAppBundle, localAppExtensions: localAppExtensions)
+
         let decision: ExtensionRemovalDecision
-        if let preset = UserDefaults.standard.customizeAppExtensions.fixedDecision {
-            decision = preset
+        if UserDefaults.standard.customizeAppExtensions == .removeAll {
+            decision = .removeAll
         } else {
-            self.setProgress(50)
-            decision = try await handler.selectAppExtensionsToRemove(
-                appBundle: targetAppBundle,
-                localAppExtensions: Array(localAppExtensions ?? []),
-                excessExtensions: excessExtensions
-            )
+            // Luôn giữ toàn bộ Extensions nhưng gộp chung vào 1 Profile của App chính (không hiện bảng 4 lựa chọn)
+            decision = .keepAll(useMainProfile: true)
         }
 
         switch decision {
