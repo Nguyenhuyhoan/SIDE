@@ -132,7 +132,8 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
                 self.requiresPostAuthFlow = true
                 return (account, session)
             } catch {
-                if self.isCancelled || error is CancellationError || await handler.isSignInCancelled() { throw OperationError.cancelled }
+                if self.isCancelled || error is CancellationError { throw OperationError.cancelled }
+                if await handler.isSignInCancelled() { throw OperationError.cancelled }
                 self.debugLog("[SignInOperation] authenticationLoop: Attempt failed with error: \(error)")
                 await handler.handleSignInResult(.failure(error))
             }
