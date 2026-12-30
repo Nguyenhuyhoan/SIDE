@@ -1,9 +1,7 @@
+
 //
 //  MyAppsViewController.swift
 //  AltStore
-//
-//  Created by Riley Testut on 7/16/19.
-//  Copyright © 2019 Riley Testut. All rights reserved.
 //
 
 @preconcurrency import UIKit
@@ -15,10 +13,157 @@ import Combine
 import CoreData
 import UniformTypeIdentifiers
 import SemanticVersion
+import ObjectiveC
 
 import Nuke
 
 private let maximumCollapsedUpdatesCount = 2
+private var hasAppliedStaticWhiteCardThemeKey: UInt8 = 0
+
+private struct CSSTheme {
+    static func dynamic(light: UIColor, dark: UIColor) -> UIColor {
+        return UIColor { traits in
+            traits.userInterfaceStyle == .dark ? dark : light
+        }
+    }
+    
+    static func cg(_ color: UIColor, for traitCollection: UITraitCollection) -> CGColor {
+        return color.resolvedColor(with: traitCollection).cgColor
+    }
+    
+    static let pureWhite = UIColor.white
+    
+    static let white = dynamic(
+        light: .white,
+        dark: UIColor(red: 27/255, green: 31/255, blue: 48/255, alpha: 1.0)
+    )
+    static let light = dynamic(
+        light: UIColor(red: 248/255, green: 249/255, blue: 250/255, alpha: 1.0),
+        dark: UIColor(red: 36/255, green: 42/255, blue: 62/255, alpha: 1.0)
+    )
+    static let border = dynamic(
+        light: UIColor(red: 230/255, green: 235/255, blue: 242/255, alpha: 1.0),
+        dark: UIColor(white: 1.0, alpha: 0.11)
+    )
+    static let blue = dynamic(
+        light: UIColor(red: 0/255, green: 122/255, blue: 255/255, alpha: 1.0),
+        dark: UIColor(red: 64/255, green: 156/255, blue: 255/255, alpha: 1.0)
+    )
+    static let pillSolidBlue = dynamic(
+        light: UIColor(red: 0/255, green: 122/255, blue: 255/255, alpha: 1.0),
+        dark: UIColor(red: 24/255, green: 119/255, blue: 242/255, alpha: 1.0)
+    )
+    static let pillBg = dynamic(
+        light: UIColor(red: 238/255, green: 245/255, blue: 255/255, alpha: 1.0),
+        dark: UIColor(red: 64/255, green: 156/255, blue: 255/255, alpha: 0.16)
+    )
+    static let pillBorder = dynamic(
+        light: UIColor(red: 0/255, green: 122/255, blue: 255/255, alpha: 0.22),
+        dark: UIColor(red: 64/255, green: 156/255, blue: 255/255, alpha: 0.34)
+    )
+    static let purple = dynamic(
+        light: UIColor(red: 111/255, green: 66/255, blue: 193/255, alpha: 1.0),
+        dark: UIColor(red: 162/255, green: 120/255, blue: 248/255, alpha: 1.0)
+    )
+    static let purplePillBg = dynamic(
+        light: UIColor(red: 244/255, green: 238/255, blue: 255/255, alpha: 1.0),
+        dark: UIColor(red: 162/255, green: 120/255, blue: 248/255, alpha: 0.16)
+    )
+    static let purplePillBorder = dynamic(
+        light: UIColor(red: 111/255, green: 66/255, blue: 193/255, alpha: 0.28),
+        dark: UIColor(red: 162/255, green: 120/255, blue: 248/255, alpha: 0.36)
+    )
+    static let green = dynamic(
+        light: UIColor(red: 36/255, green: 162/255, blue: 68/255, alpha: 1.0),
+        dark: UIColor(red: 56/255, green: 212/255, blue: 96/255, alpha: 1.0)
+    )
+    static let red = dynamic(
+        light: UIColor(red: 220/255, green: 53/255, blue: 69/255, alpha: 1.0),
+        dark: UIColor(red: 255/255, green: 88/255, blue: 104/255, alpha: 1.0)
+    )
+    static let redBg = dynamic(
+        light: UIColor(red: 255/255, green: 240/255, blue: 242/255, alpha: 1.0),
+        dark: UIColor(red: 255/255, green: 88/255, blue: 104/255, alpha: 0.16)
+    )
+    static let magenta = dynamic(
+        light: UIColor(red: 228/255, green: 30/255, blue: 99/255, alpha: 1.0),
+        dark: UIColor(red: 255/255, green: 82/255, blue: 142/255, alpha: 1.0)
+    )
+    static let textPrimary = dynamic(
+        light: UIColor(red: 15/255, green: 20/255, blue: 32/255, alpha: 1.0),
+        dark: UIColor(red: 243/255, green: 246/255, blue: 252/255, alpha: 1.0)
+    )
+    static let textSecondary = dynamic(
+        light: UIColor(red: 82/255, green: 92/255, blue: 112/255, alpha: 1.0),
+        dark: UIColor(red: 175/255, green: 186/255, blue: 210/255, alpha: 1.0)
+    )
+    
+    static let bgGradientStartColor = dynamic(
+        light: UIColor(red: 243/255, green: 226/255, blue: 255/255, alpha: 1.0),
+        dark: UIColor(red: 17/255, green: 19/255, blue: 31/255, alpha: 1.0)
+    )
+    static let bgGradientEndColor = dynamic(
+        light: UIColor(red: 224/255, green: 246/255, blue: 255/255, alpha: 1.0),
+        dark: UIColor(red: 12/255, green: 23/255, blue: 38/255, alpha: 1.0)
+    )
+    
+    static let heroStartColor = dynamic(
+        light: UIColor(red: 0/255, green: 123/255, blue: 255/255, alpha: 0.95),
+        dark: UIColor(red: 22/255, green: 106/255, blue: 228/255, alpha: 0.92)
+    )
+    static let heroEndColor = dynamic(
+        light: UIColor(red: 111/255, green: 66/255, blue: 193/255, alpha: 0.92),
+        dark: UIColor(red: 98/255, green: 54/255, blue: 184/255, alpha: 0.90)
+    )
+    static let heroActionBg = dynamic(
+        light: .white,
+        dark: UIColor(red: 27/255, green: 31/255, blue: 48/255, alpha: 0.92)
+    )
+    static let cardShadow = dynamic(
+        light: UIColor(red: 0/255, green: 123/255, blue: 255/255, alpha: 1.0),
+        dark: .black
+    )
+    
+    static let cornerRadius: CGFloat = 16.0
+}
+
+private final class MyAppsGradientBackgroundView: UIView {
+    override class var layerClass: AnyClass {
+        return CAGradientLayer.self
+    }
+    
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupGradient()
+    }
+    
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setupGradient()
+    }
+    
+    private func setupGradient() {
+        guard let gradientLayer = self.layer as? CAGradientLayer else { return }
+        gradientLayer.startPoint = CGPoint(x: 0.0, y: 0.0)
+        gradientLayer.endPoint = CGPoint(x: 1.0, y: 1.0)
+        refreshGradient(for: self.traitCollection)
+    }
+    
+    func refreshGradient(for traits: UITraitCollection) {
+        guard let gradientLayer = self.layer as? CAGradientLayer else { return }
+        gradientLayer.colors = [
+            CSSTheme.cg(CSSTheme.bgGradientStartColor, for: traits),
+            CSSTheme.cg(CSSTheme.bgGradientEndColor, for: traits)
+        ]
+    }
+    
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if self.traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            refreshGradient(for: self.traitCollection)
+        }
+    }
+}
 
 extension MyAppsViewController
 {
@@ -31,7 +176,6 @@ extension MyAppsViewController
     }
 }
 
-// @livecontainer
 @objc(MyAppsViewController)
 class MyAppsViewController: UICollectionViewController
 {
@@ -48,7 +192,6 @@ class MyAppsViewController: UICollectionViewController
     private var prototypeUpdateCell: UpdateCollectionViewCell!
     private var sideloadingProgressView: UIProgressView!
     
-    // State
     private var isUpdateSectionCollapsed = true
     private var expandedAppUpdates = Set<String>()
     private var isRefreshingAllApps = false
@@ -59,9 +202,16 @@ class MyAppsViewController: UICollectionViewController
     private var didChangeActiveApps = false
     private var previousInactiveAppsCount = 0
     private var statusDotView: UIView?
-    private var pendingPositionSnapshot: ViewPositionSnapshot?
-    private var lastSnapshotLeftInset: CGFloat = 0
-    private var isReconcilingLayout = false
+    
+    private var heroContainerView: UIView?
+    private var heroCardView: UIView?
+    private var heroGradientLayer: CAGradientLayer?
+    private var heroSideloadButton: UIButton?
+    private var heroSideloadSpinner: UIActivityIndicatorView?
+    private var heroLiveContainerButton: UIButton?
+    private var heroDoctorButton: UIButton?
+    private var floatingBackButton: UIButton?
+    private let heroTopSpace: CGFloat = 136.0
     
     private var _imagePickerInstalledApp: InstalledApp?
     private var _viewDidAppear = false
@@ -69,34 +219,95 @@ class MyAppsViewController: UICollectionViewController
     
     private var minimuxerStatusCheckTask: Task<Void, Never>?
     
-    // Cache
     private var cachedUpdateSizes = [String: CGSize]()
-    private var appliedHorizontalMargins = [CGFloat]()
+    private var lastAppIDsFetchDate: Date?
+    private var isFetchingAppIDs = false
+    private let appIDsFetchCooldown: TimeInterval = 15 * 60
     
-    private var activeTeam: ALTTeam?
+    private var cachedTeamIdentifiers: [String] = []
+    private var cachedCleanBundleIDs: [String: String] = [:]
+    
+    private var activeTeam: ALTTeam? {
+        didSet {
+            if oldValue?.identifier != activeTeam?.identifier {
+                self.refreshCachedTeamIdentifiers()
+            }
+        }
+    }
+    
+    private func refreshCachedTeamIdentifiers()
+    {
+        let context = DatabaseManager.shared.viewContext
+        var identifiers = [String]()
+        
+        if let activeID = self.activeTeam?.identifier, !activeID.isEmpty {
+            identifiers.append(activeID)
+        }
+        
+        let allTeams = Team.all(in: context)
+        for team in allTeams where !team.identifier.isEmpty {
+            if !identifiers.contains(where: { $0.caseInsensitiveCompare(team.identifier) == .orderedSame }) {
+                identifiers.append(team.identifier)
+            }
+        }
+        
+        self.cachedTeamIdentifiers = identifiers
+        self.cachedCleanBundleIDs.removeAll(keepingCapacity: true)
+    }
+    
+    private func resolveCurrentManagedTeam() -> Team?
+    {
+        let context = DatabaseManager.shared.viewContext
+        if let activeTeam = self.activeTeam
+        {
+            if let team = Team.first(satisfying: NSPredicate(format: "%K == %@", #keyPath(Team.identifier), activeTeam.identifier), in: context)
+            {
+                return team
+            }
+        }
+        return DatabaseManager.shared.activeTeam(in: context)
+    }
+    
+    #if !os(tvOS)
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        return self.traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
+    }
+    #endif
     
     required init?(coder aDecoder: NSCoder)
     {
         super.init(coder: aDecoder)
         
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.didFetchSource(_:)), name: AppManager.didFetchSourceNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.didReapplyReleaseTracks(_:)), name: StoreApp.didReapplyReleaseTracksNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.importApp(_:)), name: AppDelegate.importAppDeepLinkNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.appIDsViewControllerDidDismiss(_:)), name: AppIDsViewController.didDismissNotification, object: nil)
     }
     
     deinit {
-        if !(minimuxerStatusCheckTask?.isCancelled == true) {
-            minimuxerStatusCheckTask?.cancel()
-        }
+        minimuxerStatusCheckTask?.cancel()
+        minimuxerStatusCheckTask = nil
     }
     
     override func viewDidLoad()
     {
         super.viewDidLoad()
-        NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.handleDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         
-        // Allows us to intercept delegate callbacks.
+        self.refreshCachedTeamIdentifiers()
+        
+        if self.navigationItem.leftBarButtonItems == nil {
+            self.navigationItem.leftBarButtonItems = []
+        }
+        
+        self.title = nil
+        self.navigationItem.title = nil
+        self.navigationController?.delegate = self
+        self.navigationController?.setNavigationBarHidden(true, animated: false)
+        #if !os(tvOS)
+        self.navigationItem.largeTitleDisplayMode = .never
+        self.navigationController?.interactivePopGestureRecognizer?.delegate = self
+        self.navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        #endif
+        
         self.updatesDataSource.fetchedResultsController.delegate = self
         self.activeAppsDataSource.fetchedResultsController.delegate = self
         self.inactiveAppsDataSource.fetchedResultsController.delegate = self
@@ -120,6 +331,7 @@ class MyAppsViewController: UICollectionViewController
         
         #if !os(tvOS)
         let refreshControl = UIRefreshControl()
+        refreshControl.tintColor = CSSTheme.blue
         refreshControl.addTarget(self, action: #selector(MyAppsViewController.checkForUpdates(_:)), for: .primaryActionTriggered)
         self.collectionView.refreshControl = refreshControl
         #endif
@@ -130,16 +342,12 @@ class MyAppsViewController: UICollectionViewController
         self.sideloadingProgressView = UIProgressView(progressViewStyle: .default)
         #endif
         self.sideloadingProgressView.translatesAutoresizingMaskIntoConstraints = false
-        self.sideloadingProgressView.progressTintColor = .altPrimary
+        self.sideloadingProgressView.progressTintColor = CSSTheme.green
+        self.sideloadingProgressView.trackTintColor = UIColor.white.withAlphaComponent(0.25)
         self.sideloadingProgressView.progress = 0
+        self.sideloadingProgressView.isHidden = true
         
-        if let navigationBar = self.navigationController?.navigationBar
-        {
-            navigationBar.addSubview(self.sideloadingProgressView)
-            NSLayoutConstraint.activate([self.sideloadingProgressView.leadingAnchor.constraint(equalTo: navigationBar.safeAreaLayoutGuide.leadingAnchor),
-                                         self.sideloadingProgressView.trailingAnchor.constraint(equalTo: navigationBar.safeAreaLayoutGuide.trailingAnchor),
-                                         self.sideloadingProgressView.bottomAnchor.constraint(equalTo: navigationBar.bottomAnchor)])
-        }
+        self.applySmartWebCSSTheme()
         
         #if !os(tvOS)
         self.registerForPreviewing(with: self, sourceView: self.collectionView)
@@ -147,121 +355,83 @@ class MyAppsViewController: UICollectionViewController
         
         NotificationCenter.default.addObserver(self, selector: #selector(MyAppsViewController.didChangeAppIcon(_:)), name: UIApplication.didChangeAppIconNotification, object: nil)
         
-        if minimuxerStatusCheckTask == nil {
-            minimuxerStatusCheckTask = Task {
-                let status = await isMinimuxerReady()
-                updateStatusDot(isReady: status.isSuccess)
-                // Listen to subsequent updates reactively
-                for await result in minimuxerStatusPublisher.values {
-                    guard !Task.isCancelled else { break }
-                    updateStatusDot(isReady: result.isSuccess)
-                }
-            }
-        }
-        
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let team = try? await AuthManager.shared.getAuthenticatedTeam()
-            
-            // The footer's size depends on the team. If the team arrives after the first layout (and viewIsAppearing
-            // then finds nothing to change), the "View App IDs" footer stays zero-sized, so reload here too.
-            if self.activeTeam != team
-            {
-                self.activeTeam = team
-                self.collectionView.reloadData()
-            }
-        }
-    }
-    
-    override func viewIsAppearing(_ animated: Bool)
-    {
-        super.viewIsAppearing(animated)
-        
         Task { @MainActor [weak self] in
             guard let self = self else { return }
             let team = try? await AuthManager.shared.getAuthenticatedTeam()
             if self.activeTeam != team
             {
                 self.activeTeam = team
+                self.collectionView.collectionViewLayout.invalidateLayout()
                 self.collectionView.reloadData()
             }
         }
+    }
+    
+    override func viewWillAppear(_ animated: Bool)
+    {
+        super.viewWillAppear(animated)
+        self.navigationController?.setNavigationBarHidden(true, animated: animated)
+        self.refreshAppearanceForCurrentTraitCollection()
         
+        self.startMinimuxerStatusMonitoring()
+    }
+    
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?)
+    {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard self.traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
+        self.cachedUpdateSizes.removeAll()
+        self.refreshAppearanceForCurrentTraitCollection()
+    }
+    
+    override func viewIsAppearing(_ animated: Bool)
+    {
+        super.viewIsAppearing(animated)
+        
+        self.navigationController?.setNavigationBarHidden(true, animated: false)
+        self.refreshCachedTeamIdentifiers()
+        
+        let shouldVerifyTeam: Bool = {
+            guard self.activeTeam != nil else { return true }
+            guard let lastFetch = self.lastAppIDsFetchDate else { return true }
+            return Date().timeIntervalSince(lastFetch) >= self.appIDsFetchCooldown
+        }()
+        
+        if shouldVerifyTeam
+        {
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                let team = try? await AuthManager.shared.getAuthenticatedTeam()
+                if self.activeTeam != team
+                {
+                    self.activeTeam = team
+                    self.collectionView.collectionViewLayout.invalidateLayout()
+                    self.collectionView.reloadData()
+                }
+            }
+        }
+        
+        self.collectionView.collectionViewLayout.invalidateLayout()
         self.collectionView.reloadData()
         
         self.update()
         
-        self.fetchAppIDs()
+        self.fetchAppIDs(force: false)
         
         self.previousInactiveAppsCount = self.inactiveAppsDataSource.itemCount
     }
     
-    override func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView)
-    {
-        self.collectionView.collectionViewLayout.invalidateLayout()
-    }
-
     override func viewDidLayoutSubviews()
     {
         super.viewDidLayoutSubviews()
-        self.applyPhoneTitleMargin()
-        
-        self.refreshStatusDotIfNeeded()
-        
-        // Sidebar show/hide and rotation change the margins without recreating cells, so reapply them.
-        let margins = [self.view.layoutMargins.left, self.view.layoutMargins.right]
-        if margins != self.appliedHorizontalMargins { debugLog("[Margins] My Apps: view margins \(margins), width \(self.view.bounds.width), safe left \(self.view.safeAreaInsets.left)") }
-        guard margins != self.appliedHorizontalMargins else
-        {
-            self.reconcileCellMargins()
-            return
+        if let heroContainer = self.heroContainerView {
+            heroContainer.frame = CGRect(x: 0, y: -self.heroTopSpace, width: self.collectionView.bounds.width, height: self.heroTopSpace)
         }
-        
-        let isInitialPass = self.appliedHorizontalMargins.isEmpty
-        self.appliedHorizontalMargins = margins
-        guard !isInitialPass else { return }
-        
-        // Apply the new layout instantly, then slide every view from where it was.
-        let snapshot = self.pendingPositionSnapshot ?? ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
-        self.pendingPositionSnapshot = nil
-        
-        self.cachedUpdateSizes.removeAll()
-        UIView.performWithoutAnimation {
-            self.refreshHorizontalMargins()
-            self.collectionView.collectionViewLayout.invalidateLayout()
-            self.collectionView.layoutIfNeeded()
-        }
-        snapshot.animateToCurrent(label: "My Apps")
-    }
-    
-    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator)
-    {
-        super.viewWillTransition(to: size, with: coordinator)
-        
-        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-            self?.collectionView.collectionViewLayout.invalidateLayout()
-            self?.view.setNeedsLayout()
+        if let heroCard = self.heroCardView {
+            self.heroGradientLayer?.frame = heroCard.bounds
         }
     }
     
-    override func viewLayoutMarginsDidChange()
-    {
-        super.viewLayoutMarginsDidChange()
-        self.view.setNeedsLayout()
-    }
-    
-    override func viewSafeAreaInsetsDidChange()
-    {
-        super.viewSafeAreaInsetsDidChange()
-        
-        debugLog("[SidebarAnimation] My Apps: safe area changed, left inset \(self.view.safeAreaInsets.left)")
-        guard self.viewIfLoaded?.window != nil, !self.appliedHorizontalMargins.isEmpty else { return }
-        let left = self.view.safeAreaInsets.left
-        guard abs(left - self.lastSnapshotLeftInset) > 0.5 else { return }
-        self.lastSnapshotLeftInset = left
-        self.pendingPositionSnapshot = ViewPositionSnapshot(roots: self.collectionView.visibleLayoutRoots)
-    }
-
     override func viewDidAppear(_ animated: Bool)
     {
         super.viewDidAppear(animated)
@@ -277,161 +447,67 @@ class MyAppsViewController: UICollectionViewController
     override func viewWillDisappear(_ animated: Bool)
     {
         super.viewWillDisappear(animated)
+        
+        self.stopMinimuxerStatusMonitoring()
     }
     
-    private var statusDotIsReady = false
-    private var inlineTitleView: UIView?
-    private var inlineStatusDot: UIView?
-    private var statusDotSidebarLayout: Bool?
-    
-    /// iPad with the sidebar showing: the sidebar adds a leading safe-area inset of roughly 330 pt.
-    private var isSidebarLayout: Bool
+    private func startMinimuxerStatusMonitoring()
     {
-        return UIDevice.current.userInterfaceIdiom == .pad && self.view.safeAreaInsets.left > 50
+        guard minimuxerStatusCheckTask == nil else { return }
+        
+        minimuxerStatusCheckTask = Task { [weak self] in
+            let status = await isMinimuxerReady()
+            guard !Task.isCancelled else { return }
+            self?.updateStatusDot(isReady: status.isSuccess)
+            
+            for await result in minimuxerStatusPublisher.values {
+                guard !Task.isCancelled, let self = self else { break }
+                self.updateStatusDot(isReady: result.isSuccess)
+            }
+        }
     }
     
-    /// Minimuxer status (green = ready, red = not ready, e.g. the VPN is off) drawn next to the "My Apps" title.
-    /// Tab bar layout: a dot inside the large title view. Sidebar layout: the title is inline and centered, and the
-    /// dot is part of a custom titleView, so it moves with the title instead of chasing private views.
+    private func stopMinimuxerStatusMonitoring()
+    {
+        minimuxerStatusCheckTask?.cancel()
+        minimuxerStatusCheckTask = nil
+    }
+    
     private func updateStatusDot(isReady: Bool)
     {
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.statusDotIsReady = isReady
-            self.applyStatusDot()
-        }
-    }
-    
-    private func refreshStatusDotIfNeeded()
-    {
-        let sidebar = self.isSidebarLayout
-        let attached = sidebar ? (self.inlineStatusDot?.window != nil) : (self.statusDotView?.window != nil)
-        guard sidebar != self.statusDotSidebarLayout || !attached else { return }
-        self.applyStatusDot()
-    }
-    
-    private func findView(in root: UIView, where predicate: (UIView) -> Bool) -> UIView?
-    {
-        if predicate(root) { return root }
-        for subview in root.subviews
-        {
-            if let match = self.findView(in: subview, where: predicate) { return match }
-        }
-        return nil
-    }
-    
-    private func applyStatusDot()
-    {
-        let sidebar = self.isSidebarLayout
-        self.statusDotSidebarLayout = sidebar
-        
-        let targetColor: UIColor = self.statusDotIsReady ? .systemGreen : .systemRed
-        
-        if sidebar
-        {
-            self.statusDotView?.removeFromSuperview()
-            self.statusDotView = nil
+            guard let self = self, let dot = self.statusDotView else { return }
             
-            if self.inlineTitleView == nil
-            {
-                let label = UILabel()
-                label.translatesAutoresizingMaskIntoConstraints = false
-                label.text = NSLocalizedString("My Apps", comment: "")
-                label.font = UIFont.systemFont(ofSize: 17, weight: .semibold)
-                label.textColor = .label
-                
-                let dot = UIView()
-                dot.translatesAutoresizingMaskIntoConstraints = false
-                dot.layer.cornerRadius = 3
+            let targetColor: UIColor = isReady ? CSSTheme.green : CSSTheme.magenta
+            
+            if dot.alpha == 0.0 {
                 dot.backgroundColor = targetColor
-                
-                let container = UIView()
-                container.addSubview(label)
-                container.addSubview(dot)
-                NSLayoutConstraint.activate([
-                    label.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-                    label.topAnchor.constraint(equalTo: container.topAnchor),
-                    label.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                    container.trailingAnchor.constraint(equalTo: label.trailingAnchor, constant: 10),
-                    dot.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 3),
-                    dot.topAnchor.constraint(equalTo: label.topAnchor, constant: 2),
-                    dot.widthAnchor.constraint(equalToConstant: 6),
-                    dot.heightAnchor.constraint(equalToConstant: 6)
-                ])
-                
-                self.inlineTitleView = container
-                self.inlineStatusDot = dot
-            }
-            
-            if self.navigationItem.titleView !== self.inlineTitleView
-            {
-                self.navigationItem.titleView = self.inlineTitleView
-            }
-            
-            if let dot = self.inlineStatusDot, dot.backgroundColor != targetColor
-            {
-                UIView.animate(withDuration: 0.25) { dot.backgroundColor = targetColor }
-            }
-            return
-        }
-        
-        // Tab bar layout: original behavior, a dot inside the large title view.
-        if self.navigationItem.titleView === self.inlineTitleView, self.inlineTitleView != nil
-        {
-            self.navigationItem.titleView = nil
-        }
-        
-        guard let navigationBar = self.navigationController?.navigationBar,
-              let largeTitleView = self.findView(in: navigationBar, where: { NSStringFromClass(type(of: $0)).contains("LargeTitle") })
-        else { return }
-        
-        if let existingDot = self.statusDotView, existingDot.superview == largeTitleView
-        {
-            if existingDot.backgroundColor != targetColor
-            {
+                UIView.animate(withDuration: 0.35, delay: 0.1, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.8, options: [], animations: {
+                    dot.transform = .identity
+                    dot.alpha = 1.0
+                }, completion: nil)
+            } else if dot.backgroundColor != targetColor {
                 UIView.animate(withDuration: 0.25, delay: 0.0, options: [.beginFromCurrentState, .curveEaseInOut]) {
-                    existingDot.backgroundColor = targetColor
-                    existingDot.transform = CGAffineTransform(scaleX: 1.25, y: 1.25)
+                    dot.backgroundColor = targetColor
+                    dot.transform = CGAffineTransform(scaleX: 1.3, y: 1.3)
                 } completion: { _ in
                     UIView.animate(withDuration: 0.15, delay: 0.0, options: .curveEaseInOut) {
-                        existingDot.transform = .identity
+                        dot.transform = .identity
                     }
                 }
             }
-            return
         }
-        
-        self.statusDotView?.removeFromSuperview()
-        
-        let titleText = NSLocalizedString("My Apps", comment: "")
-        let font = UIFont.systemFont(ofSize: 34, weight: .bold)
-        let textWidth = titleText.size(withAttributes: [.font: font]).width
-        let leftMargin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 24 : 20
-        
-        let dot = UIView()
-        dot.translatesAutoresizingMaskIntoConstraints = false
-        dot.layer.cornerRadius = 3.5
-        dot.transform = CGAffineTransform(scaleX: 0.01, y: 0.01)
-        dot.alpha = 0.0
-        dot.backgroundColor = targetColor
-        largeTitleView.addSubview(dot)
-        self.statusDotView = dot
-        
-        NSLayoutConstraint.activate([
-            dot.leadingAnchor.constraint(equalTo: largeTitleView.leadingAnchor, constant: leftMargin + textWidth - 2),
-            dot.bottomAnchor.constraint(equalTo: largeTitleView.bottomAnchor, constant: -32),
-            dot.widthAnchor.constraint(equalToConstant: 7),
-            dot.heightAnchor.constraint(equalToConstant: 7)
-        ])
-        
-        UIView.animate(withDuration: 0.35, delay: 0.1, usingSpringWithDamping: 0.6, initialSpringVelocity: 0.8, options: [], animations: {
-            dot.transform = .identity
-            dot.alpha = 1.0
-        }, completion: nil)
     }
     
     override func prepare(for segue: UIStoryboardSegue, sender: Any?)
     {
+        let controller = segue.destination
+        controller.title = nil
+        controller.navigationItem.title = nil
+        #if !os(tvOS)
+        controller.navigationItem.largeTitleDisplayMode = .never
+        #endif
+        
         guard let identifier = segue.identifier else { return }
         
         switch identifier
@@ -447,7 +523,7 @@ class MyAppsViewController: UICollectionViewController
         case "showAppIDs":
             let navigationController = segue.destination as? UINavigationController
             let appIDsViewController = navigationController?.viewControllers.first as? AppIDsViewController
-            appIDsViewController?.activeTeam = self.activeTeam
+            appIDsViewController?.activeTeam = self.activeTeam ?? self.resolveCurrentManagedTeam()?.altTeam
             
         default: break
         }
@@ -466,8 +542,897 @@ class MyAppsViewController: UICollectionViewController
     @IBAction func unwindToMyAppsViewController(_ segue: UIStoryboardSegue)
     {
     }
+}
 
+extension MyAppsViewController: UINavigationControllerDelegate, UIGestureRecognizerDelegate {
+    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        navigationController.setNavigationBarHidden(true, animated: false)
+        viewController.title = nil
+        viewController.navigationItem.title = nil
+        #if !os(tvOS)
+        viewController.navigationItem.largeTitleDisplayMode = .never
+        #endif
+        
+        let isRoot = (viewController === navigationController.viewControllers.first)
+        let isDiagnosticScreen = (viewController is SystemDiagnosticViewController)
+        updateFloatingBackButton(in: navigationController, show: !isRoot && !isDiagnosticScreen)
+    }
+    
+    private func updateFloatingBackButton(in nav: UINavigationController, show: Bool) {
+        if self.floatingBackButton == nil {
+            let btn = UIButton(type: .system)
+            btn.translatesAutoresizingMaskIntoConstraints = false
+            
+            let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)
+            btn.setImage(UIImage(systemName: "chevron.left", withConfiguration: config), for: .normal)
+            btn.tintColor = CSSTheme.blue
+            btn.backgroundColor = CSSTheme.white.withAlphaComponent(0.92)
+            
+            btn.layer.cornerRadius = 17
+            btn.layer.borderWidth = 1.0
+            btn.layer.shadowColor = UIColor.black.cgColor
+            btn.layer.shadowOffset = CGSize(width: 0, height: 2)
+            btn.layer.shadowRadius = 6
+            
+            btn.addTarget(self, action: #selector(handleFloatingBackTap), for: .touchUpInside)
+            nav.view.addSubview(btn)
+            
+            NSLayoutConstraint.activate([
+                btn.leadingAnchor.constraint(equalTo: nav.view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+                btn.topAnchor.constraint(equalTo: nav.view.safeAreaLayoutGuide.topAnchor, constant: 6),
+                btn.widthAnchor.constraint(equalToConstant: 34),
+                btn.heightAnchor.constraint(equalToConstant: 34)
+            ])
+            
+            self.floatingBackButton = btn
+        }
+        
+        guard let btn = self.floatingBackButton else { return }
+        let isDark = nav.traitCollection.userInterfaceStyle == .dark
+        btn.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: nav.traitCollection)
+        btn.layer.shadowOpacity = isDark ? 0.38 : 0.15
+        nav.view.bringSubviewToFront(btn)
+        
+        UIView.animate(withDuration: 0.2) {
+            btn.alpha = show ? 1.0 : 0.0
+            btn.isHidden = !show
+        }
+    }
+    
+    @objc private func handleFloatingBackTap() {
+        self.navigationController?.popViewController(animated: true)
+    }
+    
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        #if !os(tvOS)
+        if gestureRecognizer === self.navigationController?.interactivePopGestureRecognizer {
+            return (self.navigationController?.viewControllers.count ?? 0) > 1
+        }
+        #endif
+        return true
+    }
+}
 
+private extension MyAppsViewController {
+    
+    func applySmartWebCSSTheme() {
+        let bgView = MyAppsGradientBackgroundView(frame: UIScreen.main.bounds)
+        bgView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        self.collectionView.backgroundView = bgView
+        self.collectionView.backgroundColor = .clear
+        
+        self.collectionView.contentInset.top = self.heroTopSpace
+        self.collectionView.contentInset.bottom = 40
+        
+        setupCSSHeroBanner()
+        
+        #if !os(tvOS)
+        if let tabAppearance = self.tabBarController?.tabBar.standardAppearance {
+            tabAppearance.stackedLayoutAppearance.normal.badgeBackgroundColor = CSSTheme.blue
+            self.navigationController?.tabBarItem.scrollEdgeAppearance = tabAppearance
+        }
+        #endif
+        self.navigationController?.tabBarItem.title = "Ứng dụng"
+    }
+    
+    func refreshHeroBannerColors() {
+        let traits = self.traitCollection
+        let isDark = traits.userInterfaceStyle == .dark
+        
+        if let heroCard = self.heroCardView {
+            heroCard.layer.shadowColor = CSSTheme.cg(CSSTheme.cardShadow, for: traits)
+            heroCard.layer.shadowOpacity = isDark ? 0.42 : 0.25
+        }
+        if let gradient = self.heroGradientLayer {
+            gradient.colors = [
+                CSSTheme.cg(CSSTheme.heroStartColor, for: traits),
+                CSSTheme.cg(CSSTheme.heroEndColor, for: traits)
+            ]
+            gradient.borderColor = CSSTheme.pureWhite.withAlphaComponent(isDark ? 0.20 : 0.32).cgColor
+        }
+        if let addBtn = self.heroSideloadButton {
+            addBtn.layer.borderWidth = isDark ? 1.0 : 0.0
+            addBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.32).cgColor
+        }
+    }
+    
+    func setupCSSHeroBanner() {
+        let headerContainer = UIView(frame: CGRect(x: 0, y: -self.heroTopSpace, width: self.collectionView.bounds.width, height: self.heroTopSpace))
+        headerContainer.backgroundColor = .clear
+        headerContainer.autoresizingMask = [.flexibleWidth]
+        self.heroContainerView = headerContainer
+        
+        let heroCard = UIView()
+        heroCard.translatesAutoresizingMaskIntoConstraints = false
+        heroCard.layer.cornerRadius = CSSTheme.cornerRadius
+        heroCard.layer.masksToBounds = false
+        heroCard.layer.shadowOffset = CGSize(width: 0, height: 6)
+        heroCard.layer.shadowRadius = 16
+        self.heroCardView = heroCard
+        
+        let gradient = CAGradientLayer()
+        gradient.startPoint = CGPoint(x: 0, y: 0)
+        gradient.endPoint = CGPoint(x: 1, y: 1)
+        gradient.cornerRadius = CSSTheme.cornerRadius
+        gradient.borderWidth = 1.1
+        heroCard.layer.insertSublayer(gradient, at: 0)
+        self.heroGradientLayer = gradient
+        
+        let titleStack = UIStackView()
+        titleStack.translatesAutoresizingMaskIntoConstraints = false
+        titleStack.axis = .horizontal
+        titleStack.alignment = .center
+        titleStack.spacing = 6
+        
+        let appIconView = UIImageView(image: UIImage(named: "AppIcon60x60") ?? UIImage(systemName: "square.stack.3d.up.fill"))
+        appIconView.tintColor = CSSTheme.pureWhite
+        appIconView.contentMode = .scaleAspectFill
+        appIconView.layer.cornerRadius = 7
+        appIconView.layer.masksToBounds = true
+        appIconView.layer.borderWidth = 1.0
+        appIconView.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.6).cgColor
+        appIconView.translatesAutoresizingMaskIntoConstraints = false
+        
+        let titleLabel = UILabel()
+        titleLabel.text = "Ứng dụng của tôi"
+        titleLabel.font = UIFont.systemFont(ofSize: 19, weight: .heavy)
+        titleLabel.textColor = CSSTheme.pureWhite
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.75
+        titleLabel.layer.shadowColor = UIColor.black.cgColor
+        titleLabel.layer.shadowOffset = CGSize(width: 1, height: 2)
+        titleLabel.layer.shadowRadius = 4
+        titleLabel.layer.shadowOpacity = 0.35
+        
+        let dot = UIView()
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        dot.layer.cornerRadius = 4.5
+        dot.backgroundColor = CSSTheme.green
+        dot.layer.borderWidth = 1.5
+        dot.layer.borderColor = CSSTheme.pureWhite.cgColor
+        dot.transform = CGAffineTransform(scaleX: 0.01, y: 0.01)
+        dot.alpha = 0.0
+        self.statusDotView = dot
+        
+        NSLayoutConstraint.activate([
+            appIconView.widthAnchor.constraint(equalToConstant: 24),
+            appIconView.heightAnchor.constraint(equalToConstant: 24),
+            dot.widthAnchor.constraint(equalToConstant: 9),
+            dot.heightAnchor.constraint(equalToConstant: 9)
+        ])
+        
+        titleStack.addArrangedSubview(appIconView)
+        titleStack.addArrangedSubview(titleLabel)
+        titleStack.addArrangedSubview(dot)
+        
+        let subLabel = UILabel()
+        subLabel.translatesAutoresizingMaskIntoConstraints = false
+        subLabel.text = "Quản lý, cài đặt tệp .ipa & gia hạn ứng dụng dễ dàng"
+        subLabel.font = UIFont.systemFont(ofSize: 12.2, weight: .medium)
+        subLabel.textColor = CSSTheme.pureWhite.withAlphaComponent(0.95)
+        subLabel.textAlignment = .center
+        subLabel.numberOfLines = 1
+        subLabel.adjustsFontSizeToFitWidth = true
+        
+        let addBtn = UIButton(type: .system)
+        addBtn.translatesAutoresizingMaskIntoConstraints = false
+        let plusConfig = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .bold)
+        addBtn.setImage(UIImage(systemName: "plus.circle.fill", withConfiguration: plusConfig), for: .normal)
+        addBtn.setTitle(" IPA", for: .normal)
+        addBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+        addBtn.tintColor = CSSTheme.blue
+        addBtn.setTitleColor(CSSTheme.blue, for: .normal)
+        addBtn.backgroundColor = CSSTheme.heroActionBg
+        addBtn.layer.cornerRadius = 14
+        addBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 9, bottom: 5, right: 10)
+        addBtn.layer.shadowColor = UIColor.black.cgColor
+        addBtn.layer.shadowOffset = CGSize(width: 0, height: 2)
+        addBtn.layer.shadowRadius = 4
+        addBtn.layer.shadowOpacity = 0.18
+        addBtn.addTarget(self, action: #selector(handleHeroSideloadButtonTap(_:)), for: .touchUpInside)
+        self.heroSideloadButton = addBtn
+        
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.color = CSSTheme.blue
+        spinner.hidesWhenStopped = true
+        addBtn.addSubview(spinner)
+        self.heroSideloadSpinner = spinner
+        
+        let lcBtn = UIButton(type: .system)
+        lcBtn.translatesAutoresizingMaskIntoConstraints = false
+        let lcIconConfig = UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)
+        let lcIcon = UIImage(systemName: "escape", withConfiguration: lcIconConfig)
+            ?? UIImage(systemName: "arrow.up.forward.app.fill", withConfiguration: lcIconConfig)
+        lcBtn.setImage(lcIcon, for: .normal)
+        lcBtn.setTitle(nil, for: .normal)
+        lcBtn.tintColor = CSSTheme.pureWhite
+        lcBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.24)
+        lcBtn.layer.cornerRadius = 14
+        lcBtn.layer.borderWidth = 1.0
+        lcBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.55).cgColor
+        lcBtn.layer.shadowColor = UIColor.black.cgColor
+        lcBtn.layer.shadowOffset = CGSize(width: 0, height: 2)
+        lcBtn.layer.shadowRadius = 4
+        lcBtn.layer.shadowOpacity = 0.12
+        lcBtn.accessibilityLabel = "Chuyển qua LiveContainer"
+        lcBtn.addTarget(self, action: #selector(handleHeroLiveContainerTap(_:)), for: .touchUpInside)
+        self.heroLiveContainerButton = lcBtn
+        
+        let doctorBtn = UIButton(type: .system)
+        doctorBtn.translatesAutoresizingMaskIntoConstraints = false
+        let docIconCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+        doctorBtn.setImage(UIImage(systemName: "stethoscope", withConfiguration: docIconCfg), for: .normal)
+        doctorBtn.setTitle("  Bác Sĩ Hệ Thống • Khám lỗi VPN, Pairing & Chứng chỉ  ", for: .normal)
+        doctorBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+        doctorBtn.titleLabel?.adjustsFontSizeToFitWidth = true
+        doctorBtn.titleLabel?.minimumScaleFactor = 0.8
+        doctorBtn.tintColor = CSSTheme.pureWhite
+        doctorBtn.setTitleColor(CSSTheme.pureWhite, for: .normal)
+        doctorBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.20)
+        doctorBtn.layer.cornerRadius = 13.5
+        doctorBtn.layer.borderWidth = 1.0
+        doctorBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.48).cgColor
+        doctorBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+        doctorBtn.addTarget(self, action: #selector(openSystemDiagnostic(_:)), for: .touchUpInside)
+        self.heroDoctorButton = doctorBtn
+        
+        self.refreshHeroBannerColors()
+        
+        self.sideloadingProgressView.layer.cornerRadius = 2
+        self.sideloadingProgressView.clipsToBounds = true
+        
+        heroCard.addSubview(titleStack)
+        heroCard.addSubview(subLabel)
+        heroCard.addSubview(addBtn)
+        heroCard.addSubview(lcBtn)
+        heroCard.addSubview(doctorBtn)
+        heroCard.addSubview(self.sideloadingProgressView)
+        headerContainer.addSubview(heroCard)
+        self.collectionView.addSubview(headerContainer)
+        
+        NSLayoutConstraint.activate([
+            heroCard.leadingAnchor.constraint(equalTo: headerContainer.leadingAnchor, constant: 16),
+            heroCard.trailingAnchor.constraint(equalTo: headerContainer.trailingAnchor, constant: -16),
+            heroCard.topAnchor.constraint(equalTo: headerContainer.topAnchor, constant: 4),
+            heroCard.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor, constant: -6),
+            
+            addBtn.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 10),
+            addBtn.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 11),
+            addBtn.heightAnchor.constraint(equalToConstant: 28),
+            
+            spinner.centerXAnchor.constraint(equalTo: addBtn.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: addBtn.centerYAnchor),
+            
+            lcBtn.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -10),
+            lcBtn.centerYAnchor.constraint(equalTo: addBtn.centerYAnchor),
+            lcBtn.widthAnchor.constraint(equalToConstant: 30),
+            lcBtn.heightAnchor.constraint(equalToConstant: 28),
+            
+            titleStack.centerXAnchor.constraint(equalTo: heroCard.centerXAnchor),
+            titleStack.centerYAnchor.constraint(equalTo: addBtn.centerYAnchor),
+            titleStack.leadingAnchor.constraint(greaterThanOrEqualTo: addBtn.trailingAnchor, constant: 8),
+            titleStack.trailingAnchor.constraint(lessThanOrEqualTo: lcBtn.leadingAnchor, constant: -8),
+            
+            subLabel.topAnchor.constraint(equalTo: addBtn.bottomAnchor, constant: 8),
+            subLabel.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
+            subLabel.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
+            
+            doctorBtn.topAnchor.constraint(equalTo: subLabel.bottomAnchor, constant: 8),
+            doctorBtn.centerXAnchor.constraint(equalTo: heroCard.centerXAnchor),
+            doctorBtn.leadingAnchor.constraint(greaterThanOrEqualTo: heroCard.leadingAnchor, constant: 12),
+            doctorBtn.trailingAnchor.constraint(lessThanOrEqualTo: heroCard.trailingAnchor, constant: -12),
+            doctorBtn.heightAnchor.constraint(equalToConstant: 27),
+            
+            self.sideloadingProgressView.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
+            self.sideloadingProgressView.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
+            self.sideloadingProgressView.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor, constant: -3),
+            self.sideloadingProgressView.heightAnchor.constraint(equalToConstant: 3)
+        ])
+        
+        heroCard.alpha = 0
+        heroCard.transform = CGAffineTransform(translationX: 0, y: -10)
+        UIView.animate(withDuration: 0.5, delay: 0.05, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.5, options: .curveEaseOut) {
+            heroCard.alpha = 1
+            heroCard.transform = .identity
+        }
+    }
+    
+    func setSideloadingActivity(_ isIndicating: Bool) {
+        self.navigationItem.leftBarButtonItem?.isIndicatingActivity = isIndicating
+        guard let btn = self.heroSideloadButton, let spinner = self.heroSideloadSpinner else { return }
+        if isIndicating {
+            btn.setTitle("         ", for: .normal)
+            btn.setImage(nil, for: .normal)
+            spinner.startAnimating()
+            btn.isUserInteractionEnabled = false
+        } else {
+            spinner.stopAnimating()
+            let plusConfig = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .bold)
+            btn.setImage(UIImage(systemName: "plus.circle.fill", withConfiguration: plusConfig), for: .normal)
+            btn.setTitle(" IPA", for: .normal)
+            btn.isUserInteractionEnabled = true
+        }
+    }
+    
+    @objc func handleHeroSideloadButtonTap(_ sender: UIButton) {
+        animateButtonBounce(sender)
+        let barButton = self.navigationItem.leftBarButtonItem ?? UIBarButtonItem()
+        self.sideloadApp(barButton)
+    }
+    
+    @objc func openSystemDiagnostic(_ sender: UIButton) {
+        animateButtonBounce(sender)
+        let diagnosticVC = SystemDiagnosticViewController()
+        if let nav = self.navigationController {
+            nav.pushViewController(diagnosticVC, animated: true)
+        } else {
+            let nav = UINavigationController(rootViewController: diagnosticVC)
+            nav.modalPresentationStyle = .pageSheet
+            self.present(nav, animated: true)
+        }
+    }
+    
+    @objc func handleHeroLiveContainerTap(_ sender: UIButton) {
+        animateButtonBounce(sender)
+        
+        let escapeSelector = NSSelectorFromString("escapeButtonTapped:")
+        if self.responds(to: escapeSelector) {
+            _ = self.perform(escapeSelector, with: sender)
+            return
+        }
+        
+        if let leftItems = self.navigationItem.leftBarButtonItems {
+            for item in leftItems where item.action == escapeSelector {
+                if let target = item.target as? NSObject, target.responds(to: escapeSelector) {
+                    _ = target.perform(escapeSelector, with: item)
+                    return
+                }
+            }
+        }
+        
+        if let lcSharedUtilsClass = NSClassFromString("LCSharedUtils") as? NSObject.Type {
+            let launchSelector = NSSelectorFromString("launchToGuestAppWithClassicMode:")
+            if lcSharedUtilsClass.responds(to: launchSelector) {
+                typealias LaunchFunc = @convention(c) (AnyClass, Selector, Int) -> Void
+                let imp = lcSharedUtilsClass.method(for: launchSelector)
+                let launch = unsafeBitCast(imp, to: LaunchFunc.self)
+                launch(lcSharedUtilsClass, launchSelector, 0)
+                return
+            }
+        }
+        
+        if let lcURL = URL(string: "livecontainer://") {
+            UIApplication.shared.open(lcURL, options: [:]) { [weak self] success in
+                if !success, let self = self {
+                    ToastView(text: "Không tìm thấy LiveContainer", detailText: "Bản cài đặt này chưa được gộp hoặc chưa cài đặt LiveContainer.").show(in: self)
+                }
+            }
+        }
+    }
+    
+    func animateButtonBounce(_ sender: UIView) {
+        UIView.animate(withDuration: 0.12, animations: {
+            sender.transform = CGAffineTransform(scaleX: 0.92, y: 0.92)
+        }) { _ in
+            UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.5, initialSpringVelocity: 0.5, options: .curveEaseOut) {
+                sender.transform = .identity
+            }
+        }
+    }
+    
+    private static let staticTranslationMap: [String: String] = [
+        "Expires in": "Hết hạn sau",
+        "Expired": "Đã hết hạn",
+        "EXPIRED": "ĐÃ HẾT HẠN",
+        "Revoked": "Đã thu hồi",
+        "REVOKED": "ĐÃ THU HỒI",
+        "ACTIVATE": "KÍCH HOẠT",
+        "Activate": "Kích hoạt",
+        "UPDATE": "CẬP NHẬT",
+        "Update": "Cập nhật",
+        "OPEN": "MỞ",
+        "Open": "Mở",
+        "MORE": "THÊM",
+        "More": "Xem thêm",
+        "LESS": "THU GỌN",
+        "Less": "Thu gọn",
+        "View App IDs": "Xem danh sách App ID"
+    ]
+    
+    func translateDynamicAppText(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return text }
+        
+        if let mapped = Self.staticTranslationMap[trimmed] {
+            return mapped
+        }
+        
+        var result = trimmed
+        result = result.replacingOccurrences(of: "DAYS", with: "NGÀY")
+        result = result.replacingOccurrences(of: "DAY", with: "NGÀY")
+        result = result.replacingOccurrences(of: "days", with: "ngày")
+        result = result.replacingOccurrences(of: "day", with: "ngày")
+        result = result.replacingOccurrences(of: "HRS", with: "GIỜ")
+        result = result.replacingOccurrences(of: "HR", with: "GIỜ")
+        result = result.replacingOccurrences(of: "hours", with: "giờ")
+        result = result.replacingOccurrences(of: "hour", with: "giờ")
+        result = result.replacingOccurrences(of: "MINS", with: "PHÚT")
+        result = result.replacingOccurrences(of: "MIN", with: "PHÚT")
+        result = result.replacingOccurrences(of: "minutes", with: "phút")
+        result = result.replacingOccurrences(of: "minute", with: "phút")
+        return result
+    }
+    
+    func stylePillButton(_ pillButton: PillButton) {
+        let titleText = (pillButton.title(for: .normal) ?? "").uppercased()
+        let isWarning = titleText.contains("HẾT HẠN") || titleText.contains("THU HỒI") || titleText.contains("EXPIRED") || titleText.contains("REVOKED")
+        let bgColor = isWarning ? CSSTheme.red : CSSTheme.pillSolidBlue
+        
+        pillButton.backgroundColor = bgColor
+        pillButton.tintColor = bgColor
+        pillButton.layer.backgroundColor = CSSTheme.cg(bgColor, for: pillButton.traitCollection)
+        pillButton.layer.borderWidth = 0.0
+        
+        pillButton.setTitleColor(CSSTheme.pureWhite, for: .normal)
+        pillButton.setTitleColor(CSSTheme.pureWhite.withAlphaComponent(0.85), for: .highlighted)
+        pillButton.setTitleColor(CSSTheme.pureWhite, for: .selected)
+        pillButton.setTitleColor(CSSTheme.pureWhite.withAlphaComponent(0.75), for: .disabled)
+        
+        pillButton.titleLabel?.textColor = CSSTheme.pureWhite
+        pillButton.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+        pillButton.activityIndicatorView.color = CSSTheme.pureWhite
+        
+        for subview in pillButton.subviews {
+            if let label = subview as? UILabel {
+                label.textColor = CSSTheme.pureWhite
+            }
+        }
+    }
+    
+    private static let upperAlphanumericSet = CharacterSet.uppercaseLetters.union(.decimalDigits)
+    
+    func cleanSignedBundleID(from rawSignedBundleID: String) -> String {
+        let trimmed = rawSignedBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return trimmed }
+        
+        if let cached = self.cachedCleanBundleIDs[trimmed] {
+            return cached
+        }
+        
+        let lowerTrimmed = trimmed.lowercased()
+        
+        // Sử dụng danh sách teamIdentifiers đã được cache trên bộ nhớ, KHÔNG gọi CoreData ở đây
+        for teamID in self.cachedTeamIdentifiers where !teamID.isEmpty {
+            let suffix = "." + teamID.lowercased()
+            if lowerTrimmed.hasSuffix(suffix) {
+                let cleaned = String(trimmed.dropLast(suffix.count))
+                self.cachedCleanBundleIDs[trimmed] = cleaned
+                return cleaned
+            }
+        }
+        
+        let parts = trimmed.components(separatedBy: ".")
+        if parts.count > 2, let lastComponent = parts.last, lastComponent.count == 10 {
+            let isUpperAlphanumeric = lastComponent.unicodeScalars.allSatisfy { Self.upperAlphanumericSet.contains($0) }
+            let hasDigit = lastComponent.unicodeScalars.contains { CharacterSet.decimalDigits.contains($0) }
+            if isUpperAlphanumeric && hasDigit {
+                let cleaned = parts.dropLast().joined(separator: ".")
+                self.cachedCleanBundleIDs[trimmed] = cleaned
+                return cleaned
+            }
+        }
+        
+        self.cachedCleanBundleIDs[trimmed] = trimmed
+        return trimmed
+    }
+    
+    func cleanSignedBundleID(for installedApp: InstalledApp) -> String {
+        let signedID = installedApp.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !signedID.isEmpty {
+            return cleanSignedBundleID(from: signedID)
+        }
+        return cleanSignedBundleID(from: installedApp.bundleIdentifier)
+    }
+    
+    func applyAppSubtitleWithBundleID(on banner: AppBannerView, bundleID: String, primarySubtitle: String? = nil) {
+        let displayBundleID = cleanSignedBundleID(from: bundleID)
+        guard !displayBundleID.isEmpty else { return }
+        
+        let rawFirstLine: String
+        if let primarySubtitle = primarySubtitle {
+            rawFirstLine = primarySubtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            let existing = (banner.subtitleLabel.text ?? "")
+                .components(separatedBy: .newlines)
+                .first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            rawFirstLine = existing
+        }
+        
+        let paragraphStyle = NSMutableParagraphStyle()
+        paragraphStyle.lineSpacing = 1.5
+        paragraphStyle.lineBreakMode = .byTruncatingMiddle
+        
+        let attributed = NSMutableAttributedString()
+        
+        if !rawFirstLine.isEmpty && rawFirstLine.caseInsensitiveCompare(displayBundleID) != .orderedSame {
+            attributed.append(NSAttributedString(string: rawFirstLine, attributes: [
+                .font: UIFont.systemFont(ofSize: 12.0, weight: .medium),
+                .foregroundColor: CSSTheme.textSecondary,
+                .paragraphStyle: paragraphStyle
+            ]))
+            attributed.append(NSAttributedString(string: "\n", attributes: [
+                .font: UIFont.systemFont(ofSize: 10.0)
+            ]))
+        }
+        
+        let bundleFont: UIFont
+        if #available(iOS 13.0, *) {
+            bundleFont = UIFont.monospacedSystemFont(ofSize: 11.0, weight: .semibold)
+        } else {
+            bundleFont = UIFont.systemFont(ofSize: 11.0, weight: .semibold)
+        }
+        
+        attributed.append(NSAttributedString(string: displayBundleID, attributes: [
+            .font: bundleFont,
+            .foregroundColor: CSSTheme.blue.withAlphaComponent(0.88),
+            .paragraphStyle: paragraphStyle
+        ]))
+        
+        banner.subtitleLabel.numberOfLines = 2
+        banner.subtitleLabel.adjustsFontSizeToFitWidth = true
+        banner.subtitleLabel.minimumScaleFactor = 0.78
+        banner.subtitleLabel.lineBreakMode = .byTruncatingMiddle
+        banner.subtitleLabel.attributedText = attributed
+    }
+    
+    func applyWhiteCardAndBlackTextOnce(in rootView: UIView, preservingSubtitleLabel: UILabel? = nil) {
+        if (objc_getAssociatedObject(rootView, &hasAppliedStaticWhiteCardThemeKey) as? Bool) == true {
+            return
+        }
+        applyWhiteCardAndBlackText(in: rootView, preservingSubtitleLabel: preservingSubtitleLabel)
+        objc_setAssociatedObject(rootView, &hasAppliedStaticWhiteCardThemeKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+    
+    func applyWhiteCardAndBlackText(in rootView: UIView, preservingSubtitleLabel: UILabel? = nil) {
+        for subview in rootView.subviews {
+            if let effectView = subview as? UIVisualEffectView {
+                effectView.effect = nil
+                effectView.backgroundColor = .clear
+                effectView.contentView.backgroundColor = .clear
+                effectView.isHidden = true
+                effectView.alpha = 0
+                continue
+            }
+            
+            if let pillButton = subview as? PillButton {
+                stylePillButton(pillButton)
+                continue
+            }
+            
+            if let button = subview as? UIButton {
+                button.tintColor = CSSTheme.blue
+                button.setTitleColor(CSSTheme.blue, for: .normal)
+                button.setTitleColor(CSSTheme.blue.withAlphaComponent(0.7), for: .highlighted)
+                button.setTitleColor(CSSTheme.blue, for: .selected)
+                button.titleLabel?.textColor = CSSTheme.blue
+                button.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+                continue
+            }
+            
+            if !(subview is UIControl) && !(subview is UIImageView) && !(subview is UILabel) && !(subview is UITextView) && !(subview is UIStackView) {
+                if subview.backgroundColor != nil && subview.backgroundColor != .clear && subview.backgroundColor != CSSTheme.white {
+                    subview.backgroundColor = .clear
+                }
+            }
+            
+            if let label = subview as? UILabel {
+                if label !== preservingSubtitleLabel {
+                    label.textColor = CSSTheme.textPrimary
+                }
+            } else if let textView = subview as? UITextView {
+                textView.textColor = CSSTheme.textSecondary
+                textView.backgroundColor = .clear
+            }
+            
+            applyWhiteCardAndBlackText(in: subview, preservingSubtitleLabel: preservingSubtitleLabel)
+        }
+    }
+    
+    func styleAppCardCell(_ cell: UICollectionViewCell) {
+        let isAlreadyStaticStyled = (objc_getAssociatedObject(cell, &hasAppliedStaticWhiteCardThemeKey) as? Bool) == true
+        let traits = cell.traitCollection
+        let isDark = traits.userInterfaceStyle == .dark
+        
+        if !isAlreadyStaticStyled {
+            cell.backgroundColor = .clear
+            cell.contentView.backgroundColor = .clear
+            cell.backgroundView = nil
+            cell.selectedBackgroundView = nil
+            
+            cell.layer.masksToBounds = false
+            cell.layer.shadowOffset = CGSize(width: 0, height: 5)
+            cell.layer.shadowRadius = 12
+        }
+        
+        cell.layer.shadowColor = CSSTheme.cg(CSSTheme.cardShadow, for: traits)
+        cell.layer.shadowOpacity = isDark ? 0.34 : 0.08
+        
+        if let appCell = cell as? InstalledAppCollectionViewCell {
+            let banner = appCell.bannerView!
+            if !isAlreadyStaticStyled {
+                banner.backgroundColor = CSSTheme.white
+                banner.tintColor = CSSTheme.blue
+                banner.layer.cornerRadius = CSSTheme.cornerRadius
+                banner.layer.cornerCurve = .continuous
+                banner.layer.masksToBounds = true
+                
+                applyWhiteCardAndBlackTextOnce(in: banner, preservingSubtitleLabel: banner.subtitleLabel)
+                
+                banner.titleLabel.textColor = CSSTheme.textPrimary
+                banner.titleLabel.font = UIFont.systemFont(ofSize: 15.5, weight: .bold)
+                banner.buttonLabel.textColor = CSSTheme.textSecondary
+                banner.buttonLabel.font = UIFont.systemFont(ofSize: 10.5, weight: .semibold)
+                
+                banner.iconImageView.backgroundColor = CSSTheme.light
+                banner.iconImageView.layer.cornerRadius = 13.5
+                banner.iconImageView.layer.cornerCurve = .continuous
+                banner.iconImageView.layer.masksToBounds = true
+                banner.iconImageView.layer.borderWidth = 0.8
+                
+                objc_setAssociatedObject(cell, &hasAppliedStaticWhiteCardThemeKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+            
+            banner.layer.borderWidth = isDark ? 1.1 : 1.0
+            banner.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traits)
+            banner.iconImageView.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traits)
+            
+            if let btnTitle = banner.button.title(for: .normal) {
+                let translated = translateDynamicAppText(btnTitle)
+                if translated != btnTitle {
+                    banner.button.setTitle(translated, for: .normal)
+                }
+            }
+            stylePillButton(banner.button)
+            
+            if (appCell.bundleIdentifier ?? "").isEmpty {
+                banner.subtitleLabel.textColor = CSSTheme.textSecondary
+                banner.subtitleLabel.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+            }
+            
+        } else if let updateCell = cell as? UpdateCollectionViewCell {
+            let banner = updateCell.bannerView!
+            if !isAlreadyStaticStyled {
+                updateCell.contentView.backgroundColor = CSSTheme.white
+                updateCell.contentView.layer.cornerRadius = CSSTheme.cornerRadius
+                updateCell.contentView.layer.cornerCurve = .continuous
+                updateCell.contentView.layer.masksToBounds = true
+                
+                banner.backgroundColor = CSSTheme.white
+                banner.tintColor = CSSTheme.blue
+                banner.layer.cornerRadius = CSSTheme.cornerRadius
+                banner.layer.cornerCurve = .continuous
+                banner.layer.masksToBounds = true
+                banner.layer.borderWidth = 0.0
+                
+                applyWhiteCardAndBlackTextOnce(in: updateCell.contentView, preservingSubtitleLabel: banner.subtitleLabel)
+                
+                banner.titleLabel.textColor = CSSTheme.textPrimary
+                banner.titleLabel.font = UIFont.systemFont(ofSize: 15.5, weight: .bold)
+                
+                banner.iconImageView.backgroundColor = CSSTheme.light
+                banner.iconImageView.layer.cornerRadius = 13.5
+                banner.iconImageView.layer.cornerCurve = .continuous
+                banner.iconImageView.layer.masksToBounds = true
+                banner.iconImageView.layer.borderWidth = 0.8
+                
+                updateCell.versionDescriptionTextView.toggleButton.setTitleColor(CSSTheme.blue, for: .normal)
+                
+                objc_setAssociatedObject(cell, &hasAppliedStaticWhiteCardThemeKey, true, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+            
+            updateCell.contentView.layer.borderWidth = isDark ? 1.1 : 1.0
+            updateCell.contentView.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traits)
+            banner.iconImageView.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traits)
+            
+            for subview in updateCell.versionDescriptionTextView.subviews {
+                if let innerTextView = subview as? UITextView {
+                    innerTextView.textColor = CSSTheme.textSecondary
+                    innerTextView.backgroundColor = .clear
+                }
+            }
+            
+            if let btnTitle = banner.button.title(for: .normal) {
+                let translated = translateDynamicAppText(btnTitle)
+                if translated != btnTitle {
+                    banner.button.setTitle(translated, for: .normal)
+                }
+            }
+            if let toggleTitle = updateCell.versionDescriptionTextView.toggleButton.title(for: .normal) {
+                let translated = translateDynamicAppText(toggleTitle)
+                if translated != toggleTitle {
+                    updateCell.versionDescriptionTextView.toggleButton.setTitle(translated, for: .normal)
+                }
+            }
+            stylePillButton(banner.button)
+            
+            if (updateCell.bundleIdentifier ?? "").isEmpty {
+                banner.subtitleLabel.textColor = CSSTheme.textSecondary
+                banner.subtitleLabel.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+            }
+        }
+    }
+    
+    func styleSectionHeader(_ headerView: InstalledAppsCollectionHeaderView, showDoctorShortcut: Bool = false) {
+        headerView.textLabel.textColor = CSSTheme.blue
+        headerView.textLabel.font = UIFont.systemFont(ofSize: 16, weight: .heavy)
+        
+        let underlineTag = 9991
+        if headerView.viewWithTag(underlineTag) == nil {
+            let underline = UIView()
+            underline.tag = underlineTag
+            underline.backgroundColor = CSSTheme.blue
+            underline.layer.cornerRadius = 1.5
+            underline.translatesAutoresizingMaskIntoConstraints = false
+            headerView.addSubview(underline)
+            
+            NSLayoutConstraint.activate([
+                underline.leadingAnchor.constraint(equalTo: headerView.textLabel.leadingAnchor),
+                underline.topAnchor.constraint(equalTo: headerView.textLabel.bottomAnchor, constant: 2),
+                underline.widthAnchor.constraint(equalToConstant: 38),
+                underline.heightAnchor.constraint(equalToConstant: 3)
+            ])
+        }
+        
+        let doctorHeaderTag = 9995
+        if showDoctorShortcut {
+            let docBtn: UIButton
+            if let existing = headerView.viewWithTag(doctorHeaderTag) as? UIButton {
+                docBtn = existing
+            } else {
+                let newBtn = UIButton(type: .system)
+                newBtn.tag = doctorHeaderTag
+                newBtn.translatesAutoresizingMaskIntoConstraints = false
+                newBtn.setTitle("  🩺 Bác Sĩ  ", for: .normal)
+                newBtn.setTitleColor(CSSTheme.purple, for: .normal)
+                newBtn.titleLabel?.font = UIFont.systemFont(ofSize: 12.0, weight: .bold)
+                newBtn.backgroundColor = CSSTheme.purplePillBg
+                newBtn.layer.cornerRadius = 12
+                newBtn.layer.borderWidth = 1.0
+                newBtn.addTarget(self, action: #selector(openSystemDiagnostic(_:)), for: .touchUpInside)
+                headerView.addSubview(newBtn)
+                
+                NSLayoutConstraint.activate([
+                    newBtn.trailingAnchor.constraint(equalTo: headerView.button.leadingAnchor, constant: -6),
+                    newBtn.centerYAnchor.constraint(equalTo: headerView.button.centerYAnchor),
+                    newBtn.heightAnchor.constraint(equalTo: headerView.button.heightAnchor),
+                    newBtn.leadingAnchor.constraint(greaterThanOrEqualTo: headerView.textLabel.trailingAnchor, constant: 8)
+                ])
+                docBtn = newBtn
+            }
+            docBtn.layer.borderColor = CSSTheme.cg(CSSTheme.purplePillBorder, for: headerView.traitCollection)
+        } else {
+            headerView.viewWithTag(doctorHeaderTag)?.removeFromSuperview()
+        }
+    }
+    
+    func styleCompactAppIDsFooter(_ footerView: InstalledAppsCollectionFooterView) {
+        footerView.isHidden = false
+        footerView.textLabel.textColor = CSSTheme.textSecondary
+        footerView.textLabel.font = UIFont.systemFont(ofSize: 12.0, weight: .semibold)
+        
+        guard let btn = footerView.button else { return }
+        btn.isHidden = false
+        btn.tintColor = CSSTheme.blue
+        
+        let vietnameseTitle = "Xem danh sách App ID"
+        if #available(iOS 15.0, *), var config = btn.configuration {
+            var attrTitle = AttributedString(vietnameseTitle)
+            attrTitle.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+            attrTitle.foregroundColor = CSSTheme.blue
+            config.attributedTitle = attrTitle
+            config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12)
+            config.background.backgroundColor = CSSTheme.white.withAlphaComponent(0.92)
+            config.background.strokeColor = CSSTheme.pillBorder
+            config.background.strokeWidth = 1.0
+            config.background.cornerRadius = 13
+            btn.configuration = config
+        } else {
+            btn.setTitle(vietnameseTitle, for: .normal)
+            btn.setTitleColor(CSSTheme.blue, for: .normal)
+            btn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+            btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 12, bottom: 4, right: 12)
+            btn.backgroundColor = CSSTheme.white.withAlphaComponent(0.92)
+            btn.layer.cornerRadius = 13
+            btn.layer.borderWidth = 1.0
+            btn.layer.borderColor = CSSTheme.cg(CSSTheme.pillBorder, for: footerView.traitCollection)
+        }
+        
+        let compactTag = 9992
+        if btn.viewWithTag(compactTag) == nil {
+            let marker = UIView(frame: .zero)
+            marker.tag = compactTag
+            marker.isHidden = true
+            btn.addSubview(marker)
+            
+            for constraint in footerView.constraints {
+                if (constraint.firstItem as? UIView) === btn || (constraint.secondItem as? UIView) === btn {
+                    if constraint.firstAttribute == .leading || constraint.firstAttribute == .trailing || constraint.firstAttribute == .width {
+                        constraint.priority = UILayoutPriority(250)
+                    }
+                }
+            }
+            for constraint in btn.constraints where constraint.firstAttribute == .height || constraint.firstAttribute == .width {
+                constraint.priority = UILayoutPriority(250)
+            }
+            
+            btn.translatesAutoresizingMaskIntoConstraints = false
+            let centerX = btn.centerXAnchor.constraint(equalTo: footerView.centerXAnchor)
+            centerX.priority = .required
+            let heightConstraint = btn.heightAnchor.constraint(equalToConstant: 26)
+            heightConstraint.priority = .required
+            NSLayoutConstraint.activate([centerX, heightConstraint])
+        }
+    }
+    
+    func refreshAppearanceForCurrentTraitCollection() {
+        #if !os(tvOS)
+        self.setNeedsStatusBarAppearanceUpdate()
+        #endif
+        
+        (self.collectionView.backgroundView as? MyAppsGradientBackgroundView)?.refreshGradient(for: self.traitCollection)
+        self.refreshHeroBannerColors()
+        
+        if let nav = self.navigationController, let btn = self.floatingBackButton {
+            let isDark = nav.traitCollection.userInterfaceStyle == .dark
+            btn.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: nav.traitCollection)
+            btn.layer.shadowOpacity = isDark ? 0.38 : 0.15
+        }
+        
+        for cell in self.collectionView.visibleCells {
+            self.styleAppCardCell(cell)
+        }
+        
+        for header in self.collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader) {
+            if let updatesHeader = header as? UpdatesCollectionHeaderView {
+                updatesHeader.button.layer.borderColor = CSSTheme.cg(CSSTheme.pillBorder, for: updatesHeader.traitCollection)
+            } else if let appsHeader = header as? InstalledAppsCollectionHeaderView {
+                if appsHeader.button.layer.borderWidth > 0 {
+                    appsHeader.button.layer.borderColor = CSSTheme.cg(CSSTheme.pillBorder, for: appsHeader.traitCollection)
+                }
+                if let docBtn = appsHeader.viewWithTag(9995) {
+                    docBtn.layer.borderColor = CSSTheme.cg(CSSTheme.purplePillBorder, for: appsHeader.traitCollection)
+                }
+            }
+        }
+        
+        for footer in self.collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionFooter) {
+            if let appsFooter = footer as? InstalledAppsCollectionFooterView {
+                self.styleCompactAppIDsFooter(appsFooter)
+            }
+        }
+    }
 }
 
 private extension MyAppsViewController
@@ -483,30 +1448,9 @@ private extension MyAppsViewController
     {
         let dynamicDataSource = DynamicCollectionViewDataSource<InstalledApp>()
         dynamicDataSource.numberOfSectionsHandler = { 1 }
-        dynamicDataSource.numberOfItemsHandler = { _ in self.updatesDataSource.itemCount == 0 ? 1 : 0 }
+        dynamicDataSource.numberOfItemsHandler = { _ in 0 }
         dynamicDataSource.cellIdentifierHandler = { _ in "NoUpdatesCell" }
-        dynamicDataSource.dynamicCellConfigurationHandler = { (cell, indexPath) in
-            let cell = cell as! NoUpdatesCollectionViewCell
-            cell.applyHorizontalMargins(from: self.view)
-            
-            cell.blurView.layer.cornerRadius = 20
-            cell.blurView.layer.masksToBounds = true
-            cell.blurView.backgroundColor = .altPrimary
-            
-            cell.button.addTarget(self, action: #selector(MyAppsViewController.showHiddenUpdatesAlert(_:)), for: .primaryActionTriggered)
-            
-            if !self.unsupportedUpdates.isEmpty
-            {
-                cell.textLabel.text = NSLocalizedString("Unsupported Updates Available", comment: "")
-                cell.button.isHidden = false
-            }
-            else
-            {
-                cell.textLabel.text = NSLocalizedString("No Updates Available", comment: "")
-                cell.button.isHidden = true
-            }
-        }
-        
+        dynamicDataSource.dynamicCellConfigurationHandler = { _, _ in }
         return dynamicDataSource
     }
     
@@ -525,39 +1469,41 @@ private extension MyAppsViewController
             guard let app = installedApp.storeApp, let latestSupportedVersion = app.latestSupportedVersion else { return }
             
             let cell = cell as! UpdateCollectionViewCell
-            cell.applyHorizontalMargins(from: self.view)
+            cell.layoutMargins.left = self.view.layoutMargins.left
+            cell.layoutMargins.right = self.view.layoutMargins.right
             
-            cell.tintColor = app.tintColor ?? .altPrimary
+            cell.tintColor = CSSTheme.blue
             cell.versionDescriptionTextView.maximumNumberOfLines = 3
-            cell.versionDescriptionTextView.text = latestSupportedVersion.localizedDescription ?? "nil"
+            cell.versionDescriptionTextView.text = latestSupportedVersion.localizedDescription ?? "Không có mô tả chi tiết cho bản cập nhật này."
             
-            if cell.bundleIdentifier != app.bundleIdentifier
+            let signedCleanID = self.cleanSignedBundleID(for: installedApp)
+            if cell.bundleIdentifier != signedCleanID
             {
-                cell.bundleIdentifier = app.bundleIdentifier
+                cell.bundleIdentifier = signedCleanID
                 cell.bannerView.iconImageView.image = nil
                 cell.bannerView.iconImageView.isIndicatingActivity = true
             }
             
             cell.bannerView.button.isIndicatingActivity = false
             cell.bannerView.configure(for: app, action: .update)
+            cell.bannerView.button.setTitle("CẬP NHẬT", for: .normal)
             
             var versionText = latestSupportedVersion.localizedVersion
 
-            // If the app is SideStore itself, remove the build number to save space
             if app.bundleIdentifier == Bundle.Info.appbundleIdentifier,
                let version = SemanticVersion(latestSupportedVersion.version)
             {
-                // leave out the build so that it doesnt take up much space
                 versionText = SemanticVersion(version.major, version.minor, version.patch, version.preRelease).description
             }
             
-            cell.bannerView.subtitleLabel.text = String(format: NSLocalizedString("Version %@", comment: ""), versionText)
+            let versionLine = String(format: "Phiên bản %@", versionText)
+            self.applyAppSubtitleWithBundleID(on: cell.bannerView, bundleID: signedCleanID, primarySubtitle: versionLine)
 
             let appName: String
             
             if ReleaseTrackType.betaTracks.contains(latestSupportedVersion.channel)
             {
-                appName = String(format: NSLocalizedString("%@ beta", comment: ""), app.name)
+                appName = String(format: "%@ (Thử nghiệm)", app.name)
             }
             else
             {
@@ -565,10 +1511,11 @@ private extension MyAppsViewController
             }
             
             let versionDate = Date().relativeDateString(since: latestSupportedVersion.date)
-            cell.bannerView.accessibilityLabel = String(format: NSLocalizedString("%@ %@ update. Released on %@.", comment: ""), appName, latestSupportedVersion.localizedVersion, versionDate)
+            cell.bannerView.accessibilityLabel = String(format: "Bản cập nhật %@ %@. Phát hành vào %@.", appName, latestSupportedVersion.localizedVersion, versionDate)
             
+            cell.bannerView.button.removeTarget(self, action: nil, for: .primaryActionTriggered)
             cell.bannerView.button.addTarget(self, action: #selector(MyAppsViewController.updateApp(_:)), for: .primaryActionTriggered)
-            cell.bannerView.button.accessibilityLabel = String(format: NSLocalizedString("Update %@", comment: ""), installedApp.name)
+            cell.bannerView.button.accessibilityLabel = String(format: "Cập nhật %@", installedApp.name)
             
             if self.expandedAppUpdates.contains(app.bundleIdentifier)
             {
@@ -579,10 +1526,10 @@ private extension MyAppsViewController
                 cell.mode = .collapsed
             }
             
+            cell.versionDescriptionTextView.toggleButton.removeTarget(self, action: nil, for: .primaryActionTriggered)
             cell.versionDescriptionTextView.toggleButton.addTarget(self, action: #selector(MyAppsViewController.toggleUpdateCellMode(_:)), for: .primaryActionTriggered)
 
-            cell.setNeedsLayout()
-            cell.layoutIfNeeded()
+            self.styleAppCardCell(cell)
         }
         dataSource.prefetchHandler = { (installedApp, indexPath) in
             guard let iconURL = installedApp.storeApp?.iconURL else { return nil }
@@ -613,12 +1560,13 @@ private extension MyAppsViewController
         
         let dataSource = FetchedResultsCollectionViewPrefetchingDataSource<InstalledApp, UIImage>(fetchRequest: fetchRequest, managedObjectContext: DatabaseManager.shared.viewContext)
         dataSource.cellIdentifierHandler = { _ in "AppCell" }
-        dataSource.cellConfigurationHandler = { (cell, installedApp, indexPath) in
-            let tintColor = installedApp.storeApp?.tintColor ?? .altPrimary
+        dataSource.cellConfigurationHandler = { [weak self] (cell, installedApp, indexPath) in
+            guard let self = self else { return }
             
             let cell = cell as! InstalledAppCollectionViewCell
-            cell.applyHorizontalMargins(from: self.view)
-            cell.tintColor = tintColor
+            cell.layoutMargins.left = self.view.layoutMargins.left
+            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.tintColor = CSSTheme.blue
             
             cell.deactivateBadge?.isHidden = false
             
@@ -638,25 +1586,31 @@ private extension MyAppsViewController
             }
             
             cell.bannerView.button.configure(for: installedApp)
+            let rawButtonTitle = cell.bannerView.button.title(for: .normal) ?? ""
+            let translatedButtonTitle = self.translateDynamicAppText(rawButtonTitle)
             cell.bannerView.button.isIndicatingActivity = false
-            cell.bannerView.configure(for: installedApp, action: .custom(cell.bannerView.button.title(for: .normal) ?? ""))
+            cell.bannerView.configure(for: installedApp, action: .custom(translatedButtonTitle))
             
-            if cell.bundleIdentifier != installedApp.bundleIdentifier
+            let signedCleanID = self.cleanSignedBundleID(for: installedApp)
+            if cell.bundleIdentifier != signedCleanID
             {
-                cell.bundleIdentifier = installedApp.bundleIdentifier
+                cell.bundleIdentifier = signedCleanID
                 cell.bannerView.iconImageView.image = nil
                 cell.bannerView.iconImageView.isIndicatingActivity = true
             }
             
+            let defaultDeveloperSubtitle = cell.bannerView.subtitleLabel.text
+            self.applyAppSubtitleWithBundleID(on: cell.bannerView, bundleID: signedCleanID, primarySubtitle: defaultDeveloperSubtitle)
+            
             let currentDate = Date()
             let isExpired = currentDate > installedApp.expirationDate
             cell.bannerView.buttonLabel.isHidden = isExpired || installedApp.certificateStatus == .revoked
-            cell.bannerView.buttonLabel.text = NSLocalizedString("Expires in", comment: "")
+            cell.bannerView.buttonLabel.text = "Hết hạn sau"
             
             cell.bannerView.button.removeTarget(self, action: nil, for: .primaryActionTriggered)
             cell.bannerView.button.addTarget(self, action: #selector(MyAppsViewController.refreshApp(_:)), for: .primaryActionTriggered)
             
-            cell.bannerView.button.accessibilityLabel = String(format: NSLocalizedString("Refresh %@", comment: ""), installedApp.name)
+            cell.bannerView.button.accessibilityLabel = String(format: "Làm mới %@", installedApp.name)
             
             if let storeApp = installedApp.storeApp, storeApp.isPledgeRequired, !storeApp.isPledged
             {
@@ -669,8 +1623,6 @@ private extension MyAppsViewController
                 cell.bannerView.button.alpha = 1.0
             }
             
-            cell.layoutIfNeeded()
-            
             if let progress = AppManager.shared.refreshProgress(for: installedApp), progress.fractionCompleted < 1.0
             {
                 cell.bannerView.button.progress = progress
@@ -679,6 +1631,8 @@ private extension MyAppsViewController
             {
                 cell.bannerView.button.progress = nil
             }
+            
+            self.styleAppCardCell(cell)
         }
         dataSource.prefetchHandler = { (item, indexPath) in
             return try await item.loadIcon()
@@ -704,16 +1658,18 @@ private extension MyAppsViewController
         
         let dataSource = FetchedResultsCollectionViewPrefetchingDataSource<InstalledApp, UIImage>(fetchRequest: fetchRequest, managedObjectContext: DatabaseManager.shared.viewContext)
         dataSource.cellIdentifierHandler = { _ in "AppCell" }
-        dataSource.cellConfigurationHandler = { (cell, installedApp, indexPath) in
-            let tintColor = installedApp.storeApp?.tintColor ?? .altPrimary
+        dataSource.cellConfigurationHandler = { [weak self] (cell, installedApp, indexPath) in
+            guard let self = self else { return }
             
             let cell = cell as! InstalledAppCollectionViewCell
-            cell.applyHorizontalMargins(from: self.view)
-            cell.tintColor = UIColor.gray
+            cell.layoutMargins.left = self.view.layoutMargins.left
+            cell.layoutMargins.right = self.view.layoutMargins.right
+            cell.tintColor = CSSTheme.blue
             
-            if cell.bundleIdentifier != installedApp.bundleIdentifier
+            let signedCleanID = self.cleanSignedBundleID(for: installedApp)
+            if cell.bundleIdentifier != signedCleanID
             {
-                cell.bundleIdentifier = installedApp.bundleIdentifier
+                cell.bundleIdentifier = signedCleanID
                 cell.bannerView.iconImageView.image = nil
                 cell.bannerView.iconImageView.isIndicatingActivity = true
             }
@@ -725,12 +1681,15 @@ private extension MyAppsViewController
             cell.deactivateBadge?.transform = CGAffineTransform.identity.scaledBy(x: 0.5, y: 0.5)
             
             cell.bannerView.button.isIndicatingActivity = false
-            cell.bannerView.configure(for: installedApp, action: .custom(NSLocalizedString("ACTIVATE", comment: "")))
+            cell.bannerView.configure(for: installedApp, action: .custom("KÍCH HOẠT"))
             
-            cell.bannerView.button.tintColor = tintColor
+            let defaultDeveloperSubtitle = cell.bannerView.subtitleLabel.text
+            self.applyAppSubtitleWithBundleID(on: cell.bannerView, bundleID: signedCleanID, primarySubtitle: defaultDeveloperSubtitle)
+            
+            cell.bannerView.button.tintColor = CSSTheme.blue
             cell.bannerView.button.removeTarget(self, action: nil, for: .primaryActionTriggered)
             cell.bannerView.button.addTarget(self, action: #selector(MyAppsViewController.activateApp(_:)), for: .primaryActionTriggered)
-            cell.bannerView.button.accessibilityLabel = String(format: NSLocalizedString("Activate %@", comment: ""), installedApp.name)
+            cell.bannerView.button.accessibilityLabel = String(format: "Kích hoạt %@", installedApp.name)
             
             if let storeApp = installedApp.storeApp, storeApp.isPledgeRequired, !storeApp.isPledged
             {
@@ -743,12 +1702,6 @@ private extension MyAppsViewController
                 cell.bannerView.button.alpha = 1.0
             }
             
-            // Make sure refresh button is correct size.
-            cell.layoutIfNeeded()
-            
-            // Ensure no leftover progress from active apps cell reuse.
-            cell.bannerView.button.progress = nil
-            
             if let progress = AppManager.shared.refreshProgress(for: installedApp), progress.fractionCompleted < 1.0
             {
                 cell.bannerView.button.progress = progress
@@ -757,6 +1710,8 @@ private extension MyAppsViewController
             {
                 cell.bannerView.button.progress = nil
             }
+            
+            self.styleAppCardCell(cell)
         }
         dataSource.prefetchHandler = { (item, indexPath) in
             return try await item.loadIcon()
@@ -788,75 +1743,6 @@ private extension MyAppsViewController
 
 private extension MyAppsViewController
 {
-    /// Coming back from the background or a window resize can leave cells configured with margins from a transient layout.
-    @objc func handleDidBecomeActive()
-    {
-        self.view.setNeedsLayout()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.view.setNeedsLayout() }
-    }
-    
-    /// Heals cells that kept margins from a transient layout: compares what each visible cell has with what it should have.
-    func reconcileCellMargins()
-    {
-        guard !self.isReconcilingLayout else { return }
-        
-        let (left, right) = UIView.contentMargins(from: self.view)
-        let expectedWidth = self.collectionView.availableItemWidth
-        let staleMargins = self.collectionView.visibleCells.contains {
-            abs($0.layoutMargins.left - left) > 0.5 || abs($0.layoutMargins.right - right) > 0.5
-        }
-        let staleWidth = self.collectionView.visibleCells.contains { abs($0.bounds.width - expectedWidth) > 0.5 }
-        guard staleMargins || staleWidth else { return }
-        
-        debugLog("[Margins] stale cells healed (margins: \(staleMargins), width: \(staleWidth), expected width \(expectedWidth))")
-        self.isReconcilingLayout = true
-        defer { self.isReconcilingLayout = false }
-        
-        self.cachedUpdateSizes.removeAll()
-        UIView.performWithoutAnimation {
-            self.refreshHorizontalMargins()
-            self.collectionView.collectionViewLayout.invalidateLayout()
-            self.collectionView.layoutIfNeeded()
-        }
-    }
-    
-    func refreshHorizontalMargins()
-    {
-        for cell in self.collectionView.visibleCells
-        {
-            cell.applyHorizontalMargins(from: self.view)
-        }
-        
-        for headerView in self.collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
-        {
-            headerView.applyHorizontalMargins(from: self.view)
-        }
-        
-        for footerView in self.collectionView.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionFooter)
-        {
-            footerView.applyHorizontalMargins(from: self.view)
-            (footerView as? InstalledAppsCollectionFooterView)?.applyCenterOffset(from: self.view)
-        }
-    }
-    
-    /// The beta toggle or track changed: the stored "latest version" per app was re-selected, so rebuild the updates list.
-    @objc func didReapplyReleaseTracks(_ notification: Notification)
-    {
-        self.cachedUpdateSizes.removeAll()
-        
-        do
-        {
-            try self.updatesDataSource.fetchedResultsController.performFetch()
-        }
-        catch
-        {
-            debugLog("[SideStore] Failed to refetch updates after release track change: \(error)")
-        }
-        
-        self.collectionView.reloadData()
-        self.update()
-    }
-    
     func update()
     {
         self.updateUnsupportedUpdates()
@@ -871,23 +1757,10 @@ private extension MyAppsViewController
             self.navigationController?.tabBarItem.badgeValue = nil
             UIApplication.shared.applicationIconBadgeNumber = 0
         }
-        
-        // Reloading collection view when not visible can mess with cell margins.
-        guard self.isViewLoaded && self.view.window != nil else { return }
-        
-        if !self.isCheckingForUpdates && !self.isRefreshingAllApps
-        {
-            let indexPath = IndexPath(row: 0, section: Section.noUpdates.rawValue)
-            self.collectionView.reconfigureItems(at: [indexPath])
-        }
     }
     
     func updateUnsupportedUpdates()
     {
-        // TIL includesPendingChanges does not apply to relationships, so we NEED to fetch InstalledApp to check isActive.
-        // let fetchRequest = StoreApp.fetchRequest()
-        // fetchRequest.includesPendingChanges = true // isActive might not be persisted to disk
-        
         let predicate = NSPredicate(format: "%K == YES AND %K != nil", #keyPath(InstalledApp.isActive), #keyPath(InstalledApp.storeApp))
         let activeSourceApps = InstalledApp.all(satisfying: predicate, in: DatabaseManager.shared.viewContext)
                     
@@ -896,19 +1769,43 @@ private extension MyAppsViewController
             return storeApp
         }
         
-        // Keep StoreApp, not AppVersion, to prevent us accidentally holding onto AppVersions that may be deleted.
         self.unsupportedUpdates = Set(unsupportedUpdates)
     }
     
-    func fetchAppIDs()
+    func fetchAppIDs(force: Bool = false)
     {
-        AppManager.shared.syncAppIDs { (result) in
+        guard !self.isFetchingAppIDs else { return }
+        
+        if !force, let lastFetch = self.lastAppIDsFetchDate, Date().timeIntervalSince(lastFetch) < self.appIDsFetchCooldown
+        {
+            return
+        }
+        
+        self.isFetchingAppIDs = true
+        
+        AppManager.shared.syncAppIDs { [weak self] (result) in
             do
             {
-                try result.get()
+                _ = try result.get()
+                Task { @MainActor [weak self] in
+                    guard let self = self else { return }
+                    self.isFetchingAppIDs = false
+                    self.lastAppIDsFetchDate = Date()
+                    
+                    if self.activeTeam == nil
+                    {
+                        self.activeTeam = try? await AuthManager.shared.getAuthenticatedTeam()
+                    }
+                    self.refreshCachedTeamIdentifiers()
+                    self.collectionView.collectionViewLayout.invalidateLayout()
+                    self.collectionView.reloadData()
+                }
             }
             catch
             {
+                Task { @MainActor [weak self] in
+                    self?.isFetchingAppIDs = false
+                }
                 debugLog("Failed to fetch App IDs. \(error)")
             }
         }
@@ -917,7 +1814,10 @@ private extension MyAppsViewController
     @objc private func appIDsViewControllerDidDismiss(_ notification: Notification)
     {
         DispatchQueue.main.async {
-            self.fetchAppIDs()
+            self.refreshCachedTeamIdentifiers()
+            self.collectionView.collectionViewLayout.invalidateLayout()
+            self.collectionView.reloadData()
+            self.fetchAppIDs(force: true)
         }
     }
     
@@ -947,11 +1847,11 @@ private extension MyAppsViewController
                     
                     if failures.count == 1
                     {
-                        localizedText = NSLocalizedString("Failed to refresh 1 app.", comment: "")
+                        localizedText = "Không thể làm mới 1 ứng dụng."
                     }
                     else
                     {
-                        localizedText = String(format: NSLocalizedString("Failed to refresh %@ apps.", comment: ""), NSNumber(value: failures.count))
+                        localizedText = String(format: "Không thể làm mới %@ ứng dụng.", NSNumber(value: failures.count))
                     }
                     
                     let error = failures.first?.value as NSError?
@@ -1023,24 +1923,19 @@ private extension MyAppsViewController
         
         let cell = self.collectionView.cellForItem(at: indexPath) as? UpdateCollectionViewCell
         
-        // Toggle the state
         if self.expandedAppUpdates.contains(installedApp.bundleIdentifier)
         {
             self.expandedAppUpdates.remove(installedApp.bundleIdentifier)
-            // Set collapsed mode on the cell
             cell?.mode = .collapsed
         }
         else
         {
             self.expandedAppUpdates.insert(installedApp.bundleIdentifier)
-            // Set expanded mode on the cell
             cell?.mode = .expanded
         }
         
-        // Clear cached size so it's recalculated
-        self.cachedUpdateSizes = self.cachedUpdateSizes.filter { !$0.key.hasPrefix(installedApp.bundleIdentifier + "@") }
+        self.cachedUpdateSizes[installedApp.bundleIdentifier] = nil
         
-        // Animate the change smoothly with a duration
         UIView.animate(withDuration: 0.25) {
             self.collectionView.performBatchUpdates({
                 self.collectionView.collectionViewLayout.invalidateLayout()
@@ -1067,12 +1962,10 @@ private extension MyAppsViewController
                 if let altstoreApp = InstalledApp.fetchAltStore(in: DatabaseManager.shared.viewContext),
                    let storeApp = altstoreApp.storeApp, storeApp.isPledgeRequired && !storeApp.isPledged
                 {
-                    // Assume the reason there are no apps is because we are no longer pledged to AltStore beta.
                     error = OperationError.pledgeInactive(appName: altstoreApp.name)
                 }
                 else
                 {
-                    // Otherwise, fall back to generic noInstalledApps.
                     error = OperationError.noInstalledApps
                 }
                 
@@ -1084,7 +1977,7 @@ private extension MyAppsViewController
             self.isRefreshingAllApps = true
             if let activeAppsHeader = self.collectionView.supplementaryView(forElementKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: Section.activeApps.rawValue)) as? InstalledAppsCollectionHeaderView {
                 activeAppsHeader.button.isIndicatingActivity = true
-                activeAppsHeader.button.accessibilityLabel = NSLocalizedString("Refreshing", comment: "")
+                activeAppsHeader.button.accessibilityLabel = "Đang làm mới"
             }
             self.reconfigureVisibleCells()
             
@@ -1137,7 +2030,6 @@ private extension MyAppsViewController
                     
                 case .success:
                     debugLog("Updated app: \(installedApp.bundleIdentifier)")
-                    // No need to reload, since the the update cell is gone now.
                 }
                 
                 self.update()
@@ -1147,6 +2039,7 @@ private extension MyAppsViewController
         if let pillButton = sender as? PillButton
         {
             pillButton.progress = progress
+            self.stylePillButton(pillButton)
         }
     }
     
@@ -1182,7 +2075,7 @@ private extension MyAppsViewController
     {
         TVWebFileTransferManager.shared.startImport(
             acceptedExtensions: ["ipa"],
-            title: "Sideload IPA",
+            title: "Cài đặt tệp IPA",
             presentingVC: self
         ) { [weak self] fileURL in
             guard let fileURL = fileURL, let self else { return }
@@ -1198,11 +2091,11 @@ private extension MyAppsViewController
     func sideloadApp(at url: URL, completion: @escaping (Result<Void, Error>) -> Void)
     {
         self.pendingImportURL = nil
-        self.navigationItem.leftBarButtonItem?.isIndicatingActivity = true
+        self.setSideloadingActivity(true)
         
         let group = AppManager.shared.install(.url(url), presentingViewController: self) { [weak self] result in
             Task { @MainActor in
-                self?.navigationItem.leftBarButtonItem?.isIndicatingActivity = false
+                self?.setSideloadingActivity(false)
                 self?.sideloadingProgressView.observedProgress = nil
                 self?.sideloadingProgressView.setHidden(true, animated: true)
                 
@@ -1212,6 +2105,7 @@ private extension MyAppsViewController
                     installedApp.managedObjectContext?.perform {
                         debugLog("Successfully installed app: \(installedApp.bundleIdentifier)")
                     }
+                    self?.fetchAppIDs(force: true)
                 case .failure(let error):
                     if error is CancellationError {
                         completion(.failure(OperationError.cancelled))
@@ -1255,20 +2149,20 @@ private extension MyAppsViewController
         
         if UserDefaults.standard.activeAppLimitIncludesExtensions
         {
-            message = NSLocalizedString("Non-developer Apple IDs are limited to 3 apps and app extensions. Inactive apps don't count towards your total, but cannot be opened until activated.", comment: "")
+            message = "Tài khoản ID Apple miễn phí chỉ được phép kích hoạt tối đa 3 ứng dụng và tiện ích mở rộng (App Extensions) cùng lúc. Các ứng dụng không hoạt động sẽ không tính vào giới hạn này, nhưng bạn cần kích hoạt lại chúng khi muốn mở."
         }
         else
         {
-            message = NSLocalizedString("Non-developer Apple IDs are limited to 3 apps. Inactive apps are backed up and uninstalled so they don't count towards your total, but will be reinstalled with all their data when activated again.", comment: "")
+            message = "Tài khoản ID Apple miễn phí chỉ được phép kích hoạt tối đa 3 ứng dụng cùng lúc. Các ứng dụng không hoạt động sẽ được tự động sao lưu dữ liệu và tạm gỡ khỏi màn hình chính để nhường chỗ, và sẽ được cài đặt lại nguyên vẹn dữ liệu khi bạn kích hoạt lại."
             
             if UserDefaults.standard.isAppLimitDisabled
             {
                 message += "\n\n"
-                message += NSLocalizedString("If you're using the MacDirtyCow exploit to remove the 3-app limit, you can install up to 10 apps and app extensions instead.", comment: "")
+                message += "Nếu bạn đang bật tính năng mở khóa giới hạn 3 ứng dụng (MacDirtyCow / SparseRestore), bạn có thể kích hoạt tối đa lên đến 10 ứng dụng và tiện ích mở rộng."
             }
         }
                 
-        let alertController = UIAlertController(title: NSLocalizedString("What are inactive apps?", comment: ""), message: message, preferredStyle: .alert)
+        let alertController = UIAlertController(title: "Ứng dụng không hoạt động là gì?", message: message, preferredStyle: .alert)
         alertController.addAction(.ok)
         self.present(alertController, animated: true, completion: nil)
     }
@@ -1304,8 +2198,8 @@ private extension MyAppsViewController
         
         let sortedHiddenUpdates = self.unsupportedUpdates.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending })
         
-        let title = sortedHiddenUpdates.count == 1 ? NSLocalizedString("Unsupported Update Available", comment: "") : String(format: NSLocalizedString("%@ Unsupported Updates Available", comment: ""), sortedHiddenUpdates.count as NSNumber)
-        var message = String(format: NSLocalizedString("These updates don't support iOS %@. Please update your device to the latest iOS version to install them.", comment: ""), ProcessInfo.processInfo.operatingSystemVersion.stringValue)
+        let title = sortedHiddenUpdates.count == 1 ? "Có 1 bản cập nhật không tương thích" : String(format: "Có %@ bản cập nhật không tương thích", sortedHiddenUpdates.count as NSNumber)
+        var message = String(format: "Các bản cập nhật dưới đây không hỗ trợ phiên bản iOS %@. Vui lòng cập nhật thiết bị lên phiên bản iOS phù hợp để cài đặt chúng.", ProcessInfo.processInfo.operatingSystemVersion.stringValue)
         message += "\n"
         
         for storeApp in sortedHiddenUpdates
@@ -1318,11 +2212,11 @@ private extension MyAppsViewController
                 var osVersion: String? = nil
                 if let minOSVersion = appVersion.minOSVersion, !ProcessInfo.processInfo.isOperatingSystemAtLeast(minOSVersion)
                 {
-                    osVersion = String(format: NSLocalizedString("iOS %@ or later", comment: ""), minOSVersion.stringValue)
+                    osVersion = String(format: "Yêu cầu iOS %@ trở lên", minOSVersion.stringValue)
                 }
                 else if let maxOSVersion = appVersion.maxOSVersion, ProcessInfo.processInfo.operatingSystemVersion > maxOSVersion
                 {
-                    osVersion = String(format: NSLocalizedString("iOS %@ or earlier", comment: ""), maxOSVersion.stringValue)
+                    osVersion = String(format: "Yêu cầu iOS %@ trở xuống", maxOSVersion.stringValue)
                 }
                 
                 if let osVersion
@@ -1331,7 +2225,7 @@ private extension MyAppsViewController
                 }
             }
             
-            message += "\n" + title
+            message += "\n• " + title
         }
         
         let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
@@ -1359,7 +2253,6 @@ private extension MyAppsViewController
             guard previousProgress == nil else { return }
             
             self.refresh([installedApp]) { (results) in
-                // If an error occured, reload the section so the progress bar is no longer visible.
                 if results.values.contains(where: { $0.error != nil })
                 {
                     DispatchQueue.main.async {
@@ -1484,7 +2377,6 @@ private extension MyAppsViewController
                 }
                 catch is CancellationError
                 {
-                    // Ignore
                 }
                 catch
                 {
@@ -1528,21 +2420,20 @@ private extension MyAppsViewController
 
         if UserDefaults.standard.activeAppLimitIncludesExtensions {
             if installedApp.appExtensions.isEmpty {
-                title = NSLocalizedString("Cannot Activate More than 3 Apps", comment: "")
-                message = NSLocalizedString("Non-developer Apple IDs are limited to 3 active apps and app extensions. Please choose an app to deactivate.", comment: "")
+                title = "Không thể kích hoạt quá 3 ứng dụng"
+                message = "Tài khoản ID Apple miễn phí bị giới hạn tối đa 3 ứng dụng và tiện ích mở rộng hoạt động cùng lúc. Vui lòng chọn một ứng dụng bên dưới để tạm ngưng kích hoạt."
             } else {
-                title = NSLocalizedString("Cannot Activate More than 3 Apps and App Extensions", comment: "")
+                title = "Vượt quá giới hạn 3 ứng dụng & tiện ích"
                 let extCount = installedApp.appExtensions.count
-                let extText = extCount == 1 ? NSLocalizedString("app extension", comment: "") : NSLocalizedString("app extensions", comment: "")
-                message = String(format: NSLocalizedString("Non-developer Apple IDs are limited to 3 active apps and app extensions, and \"%@\" contains %@ %@. Please choose an app to deactivate.", comment: ""), installedApp.name, NSNumber(value: extCount), extText)
+                message = String(format: "Tài khoản ID Apple miễn phí chỉ cho phép tối đa 3 ứng dụng và tiện ích mở rộng hoạt động, trong khi \"%@\" bao gồm thêm %@ tiện ích mở rộng. Vui lòng chọn ứng dụng để tạm ngưng kích hoạt.", installedApp.name, NSNumber(value: extCount))
             }
         } else {
-            title = NSLocalizedString("Cannot Activate More than 3 Apps", comment: "")
-            message = NSLocalizedString("Non-developer Apple IDs are limited to 3 active apps. Please choose an app to deactivate.", comment: "")
+            title = "Không thể kích hoạt quá 3 ứng dụng"
+            message = "Tài khoản ID Apple miễn phí bị giới hạn tối đa 3 ứng dụng hoạt động cùng lúc. Vui lòng chọn một ứng dụng bên dưới để tạm ngưng kích hoạt."
         }
 
         let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
+        alertController.addAction(UIAlertAction(title: "Hủy", style: .cancel) { _ in
             completion(.failure(OperationError.cancelled))
         })
 
@@ -1567,7 +2458,7 @@ private extension MyAppsViewController
 
         self.present(alertController, animated: true)
     }
-    
+
     func deactivate(_ installedApp: InstalledApp, completionHandler: ((Result<InstalledApp, Error>) -> Void)? = nil)
     {
         guard installedApp.isActive else { return }
@@ -1583,7 +2474,6 @@ private extension MyAppsViewController
                 }
                 catch is CancellationError
                 {
-                    // Ignore
                 }
                 catch
                 {
@@ -1604,9 +2494,9 @@ private extension MyAppsViewController
         guard installedApp.isActive else { return }
         
         let appName = installedApp.name
-        let title = String(format: NSLocalizedString("Delete “%@”?", comment: ""), appName)
+        let title = String(format: "Xóa ứng dụng “%@”?", appName)
         
-        let message = String(format: NSLocalizedString("This will remove “%@” from SideStore and erase any backup data for this app.", comment: ""), appName)
+        let message = String(format: "Thao tác này sẽ gỡ “%@” khỏi SideStore và xóa toàn bộ dữ liệu sao lưu của ứng dụng này.", appName)
         
         let contentVC = DeleteAppAlertViewController()
         
@@ -1618,10 +2508,10 @@ private extension MyAppsViewController
         
         alertController.setValue(contentVC, forKey: "contentViewController")
         
-        let cancelAction = UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel, handler: nil)
+        let cancelAction = UIAlertAction(title: "Hủy", style: .cancel, handler: nil)
         
         let actionTitleForState: (Bool) -> String = { isChecked in
-            isChecked ? NSLocalizedString("Delete", comment: "") : NSLocalizedString("Remove", comment: "")
+            isChecked ? "Xóa hoàn toàn" : "Gỡ khỏi danh sách"
         }
         
         let confirmAction = UIAlertAction(title: actionTitleForState(contentVC.isChecked), style: .destructive) { [weak self] _ in
@@ -1640,7 +2530,6 @@ private extension MyAppsViewController
                         }
                         catch is CancellationError
                         {
-                            // Ignore
                         }
                         catch
                         {
@@ -1685,21 +2574,21 @@ private extension MyAppsViewController
     
     func remove(_ installedApp: InstalledApp)
     {
-        let title = String(format: NSLocalizedString("Remove “%@” from SideStore?", comment: ""), installedApp.name)
+        let title = String(format: "Gỡ “%@” khỏi SideStore?", installedApp.name)
         let message: String
         
         if UserDefaults.standard.isLegacyDeactivationSupported
         {
-            message = NSLocalizedString("You must also delete it from the home screen to fully uninstall the app.", comment: "")
+            message = "Bạn cũng cần xóa biểu tượng ứng dụng trên Màn hình chính để gỡ cài đặt hoàn toàn."
         }
         else
         {
-            message = NSLocalizedString("This will also erase any backup data for this app.", comment: "")
+            message = "Thao tác này cũng sẽ xóa toàn bộ dữ liệu sao lưu của ứng dụng này."
         }
 
         let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alertController.addAction(.cancel)
-        alertController.addAction(UIAlertAction(title: NSLocalizedString("Remove", comment: ""), style: .destructive, handler: { (action) in
+        alertController.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        alertController.addAction(UIAlertAction(title: "Gỡ bỏ", style: .destructive, handler: { (action) in
             AppManager.shared.removeDeactivatedApp(installedApp) { (result) in
                 switch result
                 {
@@ -1719,13 +2608,13 @@ private extension MyAppsViewController
     {
         debugLog("[UI] User clicked 'Back Up' for app: \(installedApp.bundleIdentifier)")
         Task { @MainActor in
-            let title = NSLocalizedString("Start Backup?", comment: "")
-            let message = NSLocalizedString("This will replace any previous backups. Please leave SideStore open until the backup is complete.", comment: "")
+            let title = "Bắt đầu sao lưu?"
+            let message = "Thao tác này sẽ ghi đè lên bản sao lưu trước đó. Vui lòng giữ SideStore luôn mở cho đến khi quá trình sao lưu hoàn tất."
 
             let alertController = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
-            alertController.addAction(.cancel)
+            alertController.addAction(UIAlertAction(title: "Hủy", style: .cancel))
             
-            let actionTitle = String(format: NSLocalizedString("Back Up %@", comment: ""), installedApp.name)
+            let actionTitle = String(format: "Sao lưu %@", installedApp.name)
             alertController.addAction(UIAlertAction(title: actionTitle, style: .default, handler: { (action) in
                 debugLog("[UI] User confirmed backup dialog for app: \(installedApp.bundleIdentifier). Triggering AppManager.shared.backup.")
                 AppManager.shared.backup(installedApp, presentingViewController: self) { (result) in
@@ -1770,8 +2659,8 @@ private extension MyAppsViewController
                 toast = ToastView(error: error, opensLog: false)
                 break
             case .success:
-                toast = ToastView(text: "Import Backup successful for \(installedApp.name)",
-                                  detailText: "Use 'Restore Backup' option to restore data from this imported backup")
+                toast = ToastView(text: "Đã nhập bản sao lưu cho \(installedApp.name)",
+                                  detailText: "Sử dụng tùy chọn 'Khôi phục bản sao lưu' để nạp dữ liệu vừa nhập vào ứng dụng.")
             }
             DispatchQueue.main.async {
                 toast.show(in: self)
@@ -1790,29 +2679,22 @@ private extension MyAppsViewController
         let backupURL = FileManager.default.backupDirectoryURL(for: installedApp)!
         let backupBakURL = ImportExport.getPreviousBackupURL(backupURL)
         
-        // backupBakURL is expected to exist at this point, this needs to be ensured by caller logic
-        // or invoke this action only when backupBakURL exists
-        
-        // delete the current backup
         if(FileManager.default.fileExists(atPath: backupURL.path)){
             try! FileManager.default.removeItem(at: backupURL)
         }
         
-        // restore the previously saved backup as current backup
-        // (don't delete the N-1 backup yet so copy instead of move)
         try! FileManager.default.copyItem(at: backupBakURL, to: backupURL)
         
-        //perform restore of data from the backup
         restore(installedApp)
     }
     
     func restore(_ installedApp: InstalledApp)
     {
         Task { @MainActor in
-            let message = String(format: NSLocalizedString("This will replace all data you currently have in %@.", comment: ""), installedApp.name)
-            let alertController = UIAlertController(title: NSLocalizedString("Are you sure you want to restore this backup?", comment: ""), message: message, preferredStyle: .actionSheet)
-            alertController.addAction(.cancel)
-            alertController.addAction(UIAlertAction(title: NSLocalizedString("Restore Backup", comment: ""), style: .destructive, handler: { (action) in
+            let message = String(format: "Thao tác này sẽ thay thế toàn bộ dữ liệu hiện tại trong ứng dụng %@.", installedApp.name)
+            let alertController = UIAlertController(title: "Bạn có chắc chắn muốn khôi phục bản sao lưu này không?", message: message, preferredStyle: .actionSheet)
+            alertController.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+            alertController.addAction(UIAlertAction(title: "Khôi phục bản sao lưu", style: .destructive, handler: { (action) in
                 AppManager.shared.restore(installedApp, presentingViewController: self) { (result) in
                     do
                     {
@@ -1865,25 +2747,21 @@ private extension MyAppsViewController
         }
         
         let documentPicker = UIDocumentPickerViewController(forExporting: [exportURL], asCopy: true)
-        
-        // Don't set delegate to avoid conflicting with import callbacks.
-        // documentPicker.delegate = self
-        
         self.present(documentPicker, animated: true, completion: nil)
         #else
-        TVWebFileTransferManager.shared.startExport(fileURL: backupURL, title: "Export App Backup", presentingVC: self)
+        TVWebFileTransferManager.shared.startExport(fileURL: backupURL, title: "Xuất bản sao lưu ứng dụng", presentingVC: self)
         #endif
     }
     
     func deleteBackup(for installedApp: InstalledApp)
     {
         let alertController = UIAlertController(
-            title: String(format: NSLocalizedString("Delete Backup for “%@”?", comment: ""), installedApp.name),
-            message: NSLocalizedString("Are you sure you want to delete the backup for this app? This action cannot be undone.", comment: ""),
+            title: String(format: "Xóa bản sao lưu của “%@”?", installedApp.name),
+            message: "Bạn có chắc chắn muốn xóa bản sao lưu của ứng dụng này không? Hành động này không thể hoàn tác.",
             preferredStyle: .alert
         )
-        alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style))
-        alertController.addAction(UIAlertAction(title: NSLocalizedString("Delete Backup", comment: ""), style: .destructive) { [weak self] _ in
+        alertController.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        alertController.addAction(UIAlertAction(title: "Xóa bản sao lưu", style: .destructive) { [weak self] _ in
             guard let self = self else { return }
             do
             {
@@ -1903,6 +2781,7 @@ private extension MyAppsViewController
     {
         let appInfoView = AppInfoView(installedApp: installedApp)
         let hostingController = UIHostingController(rootView: appInfoView)
+        hostingController.overrideUserInterfaceStyle = self.traitCollection.userInterfaceStyle
         self.present(hostingController, animated: true, completion: nil)
     }
     
@@ -1918,7 +2797,7 @@ private extension MyAppsViewController
         #else
         TVWebFileTransferManager.shared.startImport(
             acceptedExtensions: ["png", "jpg", "jpeg"],
-            title: "Upload Custom App Icon",
+            title: "Tải lên biểu tượng ứng dụng tùy chỉnh",
             presentingVC: self
         ) { [weak self] fileURL in
             guard let self = self, let fileURL = fileURL else { return }
@@ -1933,7 +2812,6 @@ private extension MyAppsViewController
     
     func changeIcon(for installedApp: InstalledApp, to image: UIImage?)
     {
-        // Remove previous icon from cache.
         self.activeAppsDataSource.prefetchItemCache.removeObject(forKey: installedApp)
         self.inactiveAppsDataSource.prefetchItemCache.removeObject(forKey: installedApp)
         
@@ -1961,7 +2839,7 @@ private extension MyAppsViewController
             self.resign(installedApp, alternateIconMode: .remove)
         }
     }
-    
+
     func enableJIT(for installedApp: InstalledApp) {
         AppManager.shared.enableJIT(for: installedApp) { result in
             DispatchQueue.main.async {
@@ -1988,12 +2866,10 @@ private extension MyAppsViewController
     
     @objc func importApp(_ notification: Notification)
     {
-        // Make sure left UIBarButtonItem has been set.
         self.loadViewIfNeeded()
         
         guard let url = notification.userInfo?[AppDelegate.importAppDeepLinkURLKey] as? URL else { return }
         
-        // If view is not yet attached to the active window hierarchy, queue it for viewDidAppear
         guard self.view.window != nil && self._viewDidAppear else {
             self.pendingImportURL = url
             return
@@ -2001,7 +2877,7 @@ private extension MyAppsViewController
         
         self.presentImportDialog(for: url)
     }
-
+    
     private func presentImportDialog(for url: URL)
     {
         InstallAppDialog.present(
@@ -2036,14 +2912,10 @@ private extension MyAppsViewController
         Task.detached {
             do
             {
-                // async-let so the for-loop below runs first, ensuring we catch didFetchSourceNotification.
                 async let result = try await AppManager.shared.fetchSources()
                                 
-                // .map { $0.name } to avoid "non-sendable type 'Notification?' cannot cross actor boundary" warning.
                 for await _ in NotificationCenter.default.notifications(named: AppManager.didFetchSourceNotification).map({ $0.name })
                 {
-                    // Wait until _after_ didFetchSourceNotification
-                    // to prevent incorrect update() animations.
                     break
                 }
                 
@@ -2093,7 +2965,7 @@ private extension MyAppsViewController
             {
                 debugLog("\(error)")
                 await MainActor.run {
-                    let toastView = ToastView(error: error.withLocalizedTitle(NSLocalizedString("Unable to Check for Updates", comment: "")))
+                    let toastView = ToastView(error: error.withLocalizedTitle("Không thể kiểm tra cập nhật"))
                     toastView.addTarget(nil, action: #selector(TabBarController.presentSources), for: .touchUpInside)
                     toastView.show(in: self)
                 }
@@ -2101,11 +2973,7 @@ private extension MyAppsViewController
             
             await MainActor.run {
                 self.isCheckingForUpdates = false
-                
-                // Call update() _after_ setting isCheckingForUpdates to false so it will actually update collection view,
-                // but _before_ calling sender.endRefreshing() to avoid weird animation.
                 self.update()
-                
                 completion?()
             }
         }
@@ -2115,7 +2983,6 @@ private extension MyAppsViewController
     {
         guard let altStoreApp = InstalledApp.fetchAltStore(in: DatabaseManager.shared.viewContext) else { return }
         
-        // Remove previous icon from cache.
         self.activeAppsDataSource.prefetchItemCache.removeObject(forKey: altStoreApp)
         self.inactiveAppsDataSource.prefetchItemCache.removeObject(forKey: altStoreApp)
         
@@ -2148,10 +3015,13 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "UpdatesHeader", for: indexPath) as! UpdatesCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.button.backgroundColor = UIColor.altPrimary.withAlphaComponent(0.15)
+                headerView.button.backgroundColor = CSSTheme.pillBg
+                headerView.button.layer.borderWidth = 1.0
+                headerView.button.layer.borderColor = CSSTheme.cg(CSSTheme.pillBorder, for: headerView.traitCollection)
                 headerView.button.setTitle("▾", for: .normal)
                 headerView.button.titleLabel?.font = UIFont.boldSystemFont(ofSize: 28)
-                headerView.button.setTitleColor(.altPrimary, for: .normal)
+                headerView.button.setTitleColor(CSSTheme.blue, for: .normal)
+                headerView.button.removeTarget(self, action: nil, for: .primaryActionTriggered)
                 headerView.button.addTarget(self, action: #selector(MyAppsViewController.toggleAppUpdates), for: .primaryActionTriggered)
                 
                 if self.isUpdateSectionCollapsed
@@ -2174,28 +3044,38 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "ActiveAppsHeader", for: indexPath) as! InstalledAppsCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.applyHorizontalMargins(from: self.view)
+                headerView.layoutMargins.left = self.view.layoutMargins.left
+                headerView.layoutMargins.right = self.view.layoutMargins.right
                 
                 if UserDefaults.standard.activeAppsLimit == nil || UserDefaults.standard.isAppLimitDisabled
                 {
-                    headerView.textLabel.text = NSLocalizedString("Installed", comment: "")
+                    headerView.textLabel.text = "ĐÃ CÀI ĐẶT"
                 }
                 else
                 {
-                    headerView.textLabel.text = NSLocalizedString("Active", comment: "")
+                    headerView.textLabel.text = "ĐANG HOẠT ĐỘNG"
                 }
                 
                 headerView.button.isIndicatingActivity = false
-                headerView.button.activityIndicatorView.color = .altPrimary
-                headerView.button.setTitle(NSLocalizedString("Refresh All", comment: ""), for: .normal)
+                headerView.button.activityIndicatorView.color = CSSTheme.blue
+                headerView.button.setTitle("  Làm mới tất cả  ", for: .normal)
+                headerView.button.setTitleColor(CSSTheme.blue, for: .normal)
+                headerView.button.titleLabel?.font = UIFont.systemFont(ofSize: 12.5, weight: .bold)
+                headerView.button.backgroundColor = CSSTheme.pillBg
+                headerView.button.layer.cornerRadius = 12
+                headerView.button.layer.borderWidth = 1.0
+                headerView.button.layer.borderColor = CSSTheme.cg(CSSTheme.pillBorder, for: headerView.traitCollection)
+                headerView.button.removeTarget(self, action: nil, for: .primaryActionTriggered)
                 headerView.button.addTarget(self, action: #selector(MyAppsViewController.refreshAllApps(_:)), for: .primaryActionTriggered)
+                
+                self.styleSectionHeader(headerView, showDoctorShortcut: true)
                 
                 headerView.button.layoutIfNeeded()
                 
                 if self.isRefreshingAllApps
                 {
                     headerView.button.isIndicatingActivity = true
-                    headerView.button.accessibilityLabel = NSLocalizedString("Refreshing", comment: "")
+                    headerView.button.accessibilityLabel = "Đang làm mới"
                     headerView.button.accessibilityTraits.remove(.notEnabled)
                 }
                 else
@@ -2211,11 +3091,18 @@ extension MyAppsViewController
             let headerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionHeader, withReuseIdentifier: "InactiveAppsHeader", for: indexPath) as! InstalledAppsCollectionHeaderView
             
             UIView.performWithoutAnimation {
-                headerView.applyHorizontalMargins(from: self.view)
+                headerView.layoutMargins.left = self.view.layoutMargins.left
+                headerView.layoutMargins.right = self.view.layoutMargins.right
                 
-                headerView.textLabel.text = NSLocalizedString("Inactive", comment: "")
+                headerView.textLabel.text = "KHÔNG HOẠT ĐỘNG"
+                self.styleSectionHeader(headerView, showDoctorShortcut: false)
+                
                 headerView.button.setTitle(nil, for: .normal)
-                headerView.button.setImage(UIImage(systemName: "questionmark.circle"), for: .normal)
+                headerView.button.setImage(UIImage(systemName: "questionmark.circle.fill"), for: .normal)
+                headerView.button.tintColor = CSSTheme.purple
+                headerView.button.backgroundColor = .clear
+                headerView.button.layer.borderWidth = 0
+                headerView.button.removeTarget(self, action: nil, for: .primaryActionTriggered)
                 headerView.button.addTarget(self, action: #selector(MyAppsViewController.presentInactiveAppsAlert), for: .primaryActionTriggered)
                 
                 headerView.isHidden = (self.inactiveAppsDataSource.itemCount == 0)
@@ -2225,32 +3112,36 @@ extension MyAppsViewController
             
         case .activeApps, .inactiveApps:
             let footerView = collectionView.dequeueReusableSupplementaryView(ofKind: UICollectionView.elementKindSectionFooter, withReuseIdentifier: "InstalledAppsFooter", for: indexPath) as! InstalledAppsCollectionFooterView
-            footerView.applyHorizontalMargins(from: self.view)
-            footerView.applyCenterOffset(from: self.view)
             
-            guard let team = self.activeTeam else { return footerView }
-            switch team.type
+            self.styleCompactAppIDsFooter(footerView)
+            
+            let managedTeam = self.resolveCurrentManagedTeam()
+            guard let teamType = self.activeTeam?.type ?? managedTeam?.type else {
+                footerView.textLabel.isHidden = true
+                return footerView
+            }
+            
+            switch teamType
             {
             case .free:
-                guard let managedTeam = Team.first(satisfying: NSPredicate(format: "%K == %@", #keyPath(Team.identifier), team.identifier), in: DatabaseManager.shared.viewContext) else { return footerView }
-                let registeredAppIDs = managedTeam.appIDs.count
-                
-                let maximumAppIDCount = 10
-                let remainingAppIDs = maximumAppIDCount - registeredAppIDs
-                
-                if remainingAppIDs == 1
+                if let managedTeam = managedTeam
                 {
-                    footerView.textLabel.text = String(format: NSLocalizedString("1 App ID Remaining", comment: ""))
+                    let registeredAppIDs = managedTeam.appIDs.count
+                    let maximumAppIDCount = 10
+                    let remainingAppIDs = max(0, maximumAppIDCount - registeredAppIDs)
+                    
+                    footerView.textLabel.text = String(format: "Còn lại %@ App ID khả dụng", NSNumber(value: remainingAppIDs))
+                    footerView.textLabel.isHidden = false
                 }
                 else
                 {
-                    footerView.textLabel.text = String(format: NSLocalizedString("%@ App IDs Remaining", comment: ""), NSNumber(value: remainingAppIDs))
+                    footerView.textLabel.isHidden = true
                 }
                 
-                footerView.textLabel.isHidden = remainingAppIDs < 0
-                
-            case .individual, .organization, .unknown: footerView.textLabel.isHidden = true
-            @unknown default: break
+            case .individual, .organization, .unknown:
+                footerView.textLabel.isHidden = true
+            @unknown default:
+                footerView.textLabel.isHidden = true
             }
             
             return footerView
@@ -2259,6 +3150,16 @@ extension MyAppsViewController
     
     override func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath)
     {
+        if let cell = collectionView.cellForItem(at: indexPath) {
+            UIView.animate(withDuration: 0.12, animations: {
+                cell.transform = CGAffineTransform(scaleX: 0.97, y: 0.97)
+            }) { _ in
+                UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.5, initialSpringVelocity: 0.5, options: .curveEaseOut) {
+                    cell.transform = .identity
+                }
+            }
+        }
+        
         let section = Section.allCases[indexPath.section]
         switch section
         {
@@ -2277,99 +3178,99 @@ extension MyAppsViewController
     {
         var actions = [UIMenuElement]()
         
-        let openAction = UIAction(title: NSLocalizedString("Open", comment: ""), image: UIImage(systemName: "arrow.up.forward.app")) { (action) in
+        let openAction = UIAction(title: "Mở ứng dụng", image: UIImage(systemName: "arrow.up.forward.app")) { (action) in
             self.open(installedApp)
         }
         
         let openMenu = UIMenu(title: "", options: .displayInline, children: [openAction])
         
-        let refreshAction = UIAction(title: NSLocalizedString("Refresh", comment: ""), image: UIImage(systemName: "arrow.clockwise")) { (action) in
+        let refreshAction = UIAction(title: "Làm mới (Gia hạn)", image: UIImage(systemName: "arrow.clockwise")) { (action) in
             self.refresh(installedApp)
         }
         
-        let resignAction = UIAction(title: NSLocalizedString("Resign", comment: ""), image: UIImage(systemName: "signature")) { (action) in
+        let resignAction = UIAction(title: "Ký lại chứng chỉ", image: UIImage(systemName: "signature")) { (action) in
             self.resign(installedApp)
         }
         
-        let reinstallFromCacheAction = UIAction(title: NSLocalizedString("From Cache", comment: ""), image: UIImage(systemName: "signature")) { (action) in
+        let reinstallFromCacheAction = UIAction(title: "Từ bộ nhớ đệm (Cache)", image: UIImage(systemName: "signature")) { (action) in
             self.reinstallFromCache(installedApp)
         }
         
         var reinstallSubmenuActions: [UIMenuElement] = [reinstallFromCacheAction]
         if let storeApp = installedApp.storeApp
         {
-            let reinstallFromSourceAction = UIAction(title: NSLocalizedString("From Source", comment: ""), image: UIImage(systemName: "icloud.and.arrow.down")) { [weak self] (action) in
+            let reinstallFromSourceAction = UIAction(title: "Tải lại từ Nguồn", image: UIImage(systemName: "icloud.and.arrow.down")) { [weak self] (action) in
                 self?.reinstallFromSource(storeApp)
             }
             reinstallSubmenuActions.append(reinstallFromSourceAction)
         }
-        let reinstallMenu = UIMenu(title: NSLocalizedString("Reinstall", comment: ""), image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: reinstallSubmenuActions)
+        let reinstallMenu = UIMenu(title: "Cài đặt lại", image: UIImage(systemName: "arrow.triangle.2.circlepath"), children: reinstallSubmenuActions)
         
-        let activateAction = UIAction(title: NSLocalizedString("Activate", comment: ""), image: UIImage(systemName: "checkmark.circle")) { (action) in
+        let activateAction = UIAction(title: "Kích hoạt", image: UIImage(systemName: "checkmark.circle")) { (action) in
             self.activate(installedApp)
         }
         
-        let deactivateAction = UIAction(title: NSLocalizedString("Deactivate", comment: ""), image: UIImage(systemName: "xmark.circle"), attributes: .destructive) { (action) in
+        let deactivateAction = UIAction(title: "Hủy kích hoạt", image: UIImage(systemName: "xmark.circle"), attributes: .destructive) { (action) in
             self.deactivate(installedApp)
         }
         
-        let deleteAppAction = UIAction(title: NSLocalizedString("Delete App", comment: ""), image: UIImage(systemName: "trash"), attributes: .destructive) { (action) in
+        let deleteAppAction = UIAction(title: "Xóa ứng dụng", image: UIImage(systemName: "trash"), attributes: .destructive) { (action) in
             self.deleteApp(installedApp)
         }
         
-        let removeAction = UIAction(title: NSLocalizedString("Remove", comment: ""), image: UIImage(systemName: "trash"), attributes: .destructive) { (action) in
+        let removeAction = UIAction(title: "Gỡ khỏi danh sách", image: UIImage(systemName: "trash"), attributes: .destructive) { (action) in
             self.remove(installedApp)
         }
         
-        let jitAction = UIAction(title: NSLocalizedString("Enable JIT", comment: ""), image: UIImage(systemName: "bolt")) { (action) in
+        let jitAction = UIAction(title: "Bật tăng tốc JIT", image: UIImage(systemName: "bolt")) { (action) in
             self.enableJIT(for: installedApp)
         }
         
-        let backupAction = UIAction(title: NSLocalizedString("Create Backup", comment: ""), image: UIImage(systemName: "doc.on.doc")) { (action) in
+        let backupAction = UIAction(title: "Tạo bản sao lưu", image: UIImage(systemName: "doc.on.doc")) { (action) in
             self.backup(installedApp)
         }
         
-        let exportRawBackupAction = UIAction(title: NSLocalizedString("Export (Raw)", comment: ""), image: UIImage(systemName: "folder")) { (action) in
+        let exportRawBackupAction = UIAction(title: "Xuất thư mục gốc (Raw)", image: UIImage(systemName: "folder")) { (action) in
             self.exportBackup(for: installedApp, asZip: false)
         }
         
-        let exportZipBackupAction = UIAction(title: NSLocalizedString("Export (ZIP)", comment: ""), image: UIImage(systemName: "doc.zipper") ?? UIImage(systemName: "archivebox")) { (action) in
+        let exportZipBackupAction = UIAction(title: "Xuất tệp nén (ZIP)", image: UIImage(systemName: "doc.zipper") ?? UIImage(systemName: "archivebox")) { (action) in
             self.exportBackup(for: installedApp, asZip: true)
         }
         
-        let exportBackupMenu = UIMenu(title: NSLocalizedString("Export Backup", comment: ""), image: UIImage(systemName: "arrow.up.doc"), children: [exportRawBackupAction, exportZipBackupAction])
+        let exportBackupMenu = UIMenu(title: "Xuất bản sao lưu", image: UIImage(systemName: "arrow.up.doc"), children: [exportRawBackupAction, exportZipBackupAction])
         
-        let importRawBackupAction = UIAction(title: NSLocalizedString("Import (Raw)", comment: ""), image: UIImage(systemName: "folder")) { (action) in
+        let importRawBackupAction = UIAction(title: "Nhập thư mục gốc (Raw)", image: UIImage(systemName: "folder")) { (action) in
             self.importBackup(for: installedApp, isZip: false)
         }
         
-        let importZipBackupAction = UIAction(title: NSLocalizedString("Import (ZIP)", comment: ""), image: UIImage(systemName: "doc.zipper") ?? UIImage(systemName: "archivebox")) { (action) in
+        let importZipBackupAction = UIAction(title: "Nhập tệp nén (ZIP)", image: UIImage(systemName: "doc.zipper") ?? UIImage(systemName: "archivebox")) { (action) in
             self.importBackup(for: installedApp, isZip: true)
         }
         
-        let importBackupMenu = UIMenu(title: NSLocalizedString("Import Backup", comment: ""), image: UIImage(systemName: "arrow.down.doc"), children: [importRawBackupAction, importZipBackupAction])
+        let importBackupMenu = UIMenu(title: "Nhập bản sao lưu", image: UIImage(systemName: "arrow.down.doc"), children: [importRawBackupAction, importZipBackupAction])
         
-        let restoreBackupAction = UIAction(title: NSLocalizedString("Restore Backup", comment: "Restores the last or current backup of this app"), image: UIImage(systemName: "arrow.down.doc")) { (action) in
+        let restoreBackupAction = UIAction(title: "Khôi phục bản sao lưu", image: UIImage(systemName: "arrow.down.doc")) { (action) in
             self.restore(installedApp)
         }
 
-        let restorePreviousBackupAction = UIAction(title: NSLocalizedString("Restore Previous Backup", comment: "Restores the backup saved before the current backup was created."), image: UIImage(systemName: "arrow.down.doc")) { (action) in
+        let restorePreviousBackupAction = UIAction(title: "Khôi phục bản sao lưu liền trước", image: UIImage(systemName: "arrow.down.doc")) { (action) in
             self.restorePreviousBackup(for: installedApp)
         }
         
-        let deleteBackupAction = UIAction(title: NSLocalizedString("Delete Backup", comment: ""), image: UIImage(systemName: "trash"), attributes: .destructive) { (action) in
+        let deleteBackupAction = UIAction(title: "Xóa bản sao lưu", image: UIImage(systemName: "trash"), attributes: .destructive) { (action) in
             self.deleteBackup(for: installedApp)
         }
         
-        let chooseIconAction = UIAction(title: NSLocalizedString("Photos", comment: ""), image: UIImage(systemName: "photo")) { (action) in
+        let chooseIconAction = UIAction(title: "Chọn từ Thư viện ảnh", image: UIImage(systemName: "photo")) { (action) in
             self.chooseIcon(for: installedApp)
         }
         
-        let removeIconAction = UIAction(title: NSLocalizedString("Remove Icon", comment: ""), image: UIImage(systemName: "trash"), attributes: [.destructive]) { (action) in
+        let removeIconAction = UIAction(title: "Khôi phục biểu tượng gốc", image: UIImage(systemName: "trash"), attributes: [.destructive]) { (action) in
             self.changeIcon(for: installedApp, to: nil)
         }
         
-        let infoAction = UIAction(title: NSLocalizedString("Info", comment: ""), image: UIImage(systemName: "info.circle")) { [weak self] (action) in
+        let infoAction = UIAction(title: "Thông tin chi tiết", image: UIImage(systemName: "info.circle")) { [weak self] (action) in
             self?.showAppInfo(installedApp)
         }
         
@@ -2379,7 +3280,7 @@ extension MyAppsViewController
             changeIconActions.append(removeIconAction)
         }
         
-        let changeIconMenu = UIMenu(title: NSLocalizedString("Change Icon", comment: ""), image: UIImage(systemName: "photo"), children: changeIconActions)
+        let changeIconMenu = UIMenu(title: "Đổi biểu tượng (Icon)", image: UIImage(systemName: "photo"), children: changeIconActions)
         
         var backupSubmenuActions = [UIMenuElement]()
         
@@ -2389,10 +3290,6 @@ extension MyAppsViewController
         }
         else if UTType(installedApp.installedAppUTI) != nil, !UserDefaults.standard.isLegacyDeactivationSupported
         {
-            // Allow backing up inactive apps if they are still installed,
-            // but on an iOS version that no longer supports legacy deactivation.
-            // This handles edge case where you can't install more apps until you
-            // delete some, but can't activate inactive apps again to back them up first.
             backupSubmenuActions.append(backupAction)
         }
                 
@@ -2429,22 +3326,20 @@ extension MyAppsViewController
         
         if installedApp.isActive
         {
-            // import backup into shared backups dir is allowed
             backupSubmenuActions.append(importBackupMenu)
         }
         
-        // have an option to restore the n-1 backup
         if FileManager.default.fileExists(atPath: getPreviousBackupURL(installedApp).path){
             backupSubmenuActions.append(restorePreviousBackupAction)
         }
         
-        let backupMenu = UIMenu(title: NSLocalizedString("Backup", comment: ""), image: UIImage(systemName: "archivebox"), children: backupSubmenuActions)
+        let backupMenu = UIMenu(title: "Sao lưu & Khôi phục", image: UIImage(systemName: "archivebox"), children: backupSubmenuActions)
         
-        let setProfileAction = UIAction(title: NSLocalizedString("Change Provisioning Profile", comment: ""), image: UIImage(systemName: "doc.badge.gearshape")) { [weak self] _ in
+        let setProfileAction = UIAction(title: "Đổi hồ sơ cấu hình (Profile)", image: UIImage(systemName: "doc.badge.gearshape")) { [weak self] _ in
             self?.presentSetProfileAlert(for: installedApp)
         }
         
-        let resetProfileAction = UIAction(title: NSLocalizedString("Reset Provisioning Profile", comment: ""), image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
+        let resetProfileAction = UIAction(title: "Đặt lại hồ sơ mặc định", image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in
             self?.resetProfile(for: installedApp)
         }
         
@@ -2452,7 +3347,7 @@ extension MyAppsViewController
         if ProfileManager.shared.getAssignedProfile(for: installedApp.bundleIdentifier) != nil || installedApp.certificateSerialNumber != nil {
             profileSubmenuActions.append(resetProfileAction)
         }
-        let profileMenu = UIMenu(title: NSLocalizedString("Provisioning Profile", comment: ""), image: UIImage(systemName: "doc.plaintext"), children: profileSubmenuActions)
+        let profileMenu = UIMenu(title: "Hồ sơ cấu hình (Profile)", image: UIImage(systemName: "doc.plaintext"), children: profileSubmenuActions)
         
         if installedApp.resignedBundleIdentifier.isAltStoreAppID
         {
@@ -2506,13 +3401,10 @@ extension MyAppsViewController
             
             if (UserDefaults.standard.legacySideloadedApps ?? []).contains(installedApp.bundleIdentifier)
             {
-                // Legacy sideloaded app, so can't detect if it's deleted.
                 actions.append(removeAction)
             }
             else if !UserDefaults.standard.isLegacyDeactivationSupported && !installedApp.isActive
             {
-                // Inactive apps are actually deleted, so we need another way
-                // for user to remove them from AltStore.
                 actions.append(removeAction)
             }
             
@@ -2521,7 +3413,6 @@ extension MyAppsViewController
         
         actions.append(infoAction)
         
-        // Change the order of entries to make changes to how the context menu is displayed
         let orderedActions = [
             openMenu,
             refreshAction,
@@ -2538,8 +3429,6 @@ extension MyAppsViewController
             removeAction,
         ]
         
-        // remove non-selected actions from the all-actions ordered list
-        // this way the declaration of the action in the above code doesn't determine the context menu order
         actions = orderedActions.filter{ action in actions.contains(action)}
         
         var title: String?
@@ -2625,33 +3514,29 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
         switch section
         {
         case .noUpdates:
-            let size = CGSize(width: collectionView.availableItemWidth, height: 44)
-            return size
+            return .zero
             
         case .updates:
             let item = self.dataSource.item(at: indexPath)
             
-            let cacheKey = "\(item.bundleIdentifier)@\(collectionView.availableItemWidth)-\(collectionView.layoutMargins.left)-\(collectionView.layoutMargins.right)"
-            if let previousHeight = self.cachedUpdateSizes[cacheKey]
+            if let previousHeight = self.cachedUpdateSizes[item.bundleIdentifier]
             {
                 return previousHeight
             }
             
-            // Manually change cell's width to prevent conflicting with UIView-Encapsulated-Layout-Width constraints.
-            self.prototypeUpdateCell.frame.size.width = collectionView.availableItemWidth
+            self.prototypeUpdateCell.frame.size.width = collectionView.bounds.width
             
             self.dataSource.cellConfigurationHandler(self.prototypeUpdateCell, item, indexPath)
             
-            var size = self.prototypeUpdateCell.systemLayoutSizeFitting(CGSize(width: collectionView.availableItemWidth, height: UIView.layoutFittingCompressedSize.height),
-                                                                        withHorizontalFittingPriority: .required, // Width is fixed
-                                                                        verticalFittingPriority: .fittingSizeLevel) // Height can be as large as needed
-            size.width = collectionView.availableItemWidth
+            let size = self.prototypeUpdateCell.systemLayoutSizeFitting(CGSize(width: collectionView.frame.width, height: UIView.layoutFittingCompressedSize.height),
+                                                                        withHorizontalFittingPriority: .required,
+                                                                        verticalFittingPriority: .fittingSizeLevel)
             
-            self.cachedUpdateSizes[cacheKey] = size
+            self.cachedUpdateSizes[item.bundleIdentifier] = size
             return size
             
         case .activeApps, .inactiveApps:
-            return CGSize(width: collectionView.availableItemWidth, height: 88)
+            return CGSize(width: collectionView.bounds.width, height: 88)
         }
     }
     
@@ -2662,12 +3547,12 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
         {
         case .noUpdates: return .zero
         case .updates:
-            let height: CGFloat = (self.updatesDataSource.fetchedResultsController.fetchedObjects?.count ?? 0 > maximumCollapsedUpdatesCount) ? 26 : 0
+            let height: CGFloat = (self.updatesDataSource.fetchedResultsController.fetchedObjects?.count ?? 0 > maximumCollapsedUpdatesCount) ? 28 : 0
             return CGSize(width: collectionView.bounds.width, height: height)
             
-        case .activeApps: return CGSize(width: collectionView.bounds.width, height: 29)
+        case .activeApps: return CGSize(width: collectionView.bounds.width, height: 34)
         case .inactiveApps where self.inactiveAppsDataSource.itemCount == 0: return .zero
-        case .inactiveApps: return CGSize(width: collectionView.bounds.width, height: 29)
+        case .inactiveApps: return CGSize(width: collectionView.bounds.width, height: 34)
         }
     }
     
@@ -2677,19 +3562,8 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
         
         func appIDsFooterSize() -> CGSize
         {
-            guard let _ = self.activeTeam else { return .zero }
-            
-            // let indexPath = IndexPath(row: 0, section: section.rawValue)
-            // let footerView = self.collectionView(collectionView, viewForSupplementaryElementOfKind: UICollectionView.elementKindSectionFooter, at: indexPath) as! InstalledAppsCollectionFooterView
-                        
-            // let size = footerView.systemLayoutSizeFitting(CGSize(width: collectionView.frame.width, height: UIView.layoutFittingExpandedSize.height),
-            //                                               withHorizontalFittingPriority: .required,
-            //                                               verticalFittingPriority: .fittingSizeLevel)
-            // return size
-
-            // NOTE: double dequeue of cell has been discontinued
-            // TODO: Using harcoded value until this is fixed
-            return CGSize(width: collectionView.bounds.width, height: 60.5)
+            guard self.activeTeam != nil || !self.cachedTeamIdentifiers.isEmpty else { return .zero }
+            return CGSize(width: collectionView.bounds.width, height: 48.0)
         }
         
         switch section
@@ -2710,7 +3584,7 @@ extension MyAppsViewController: UICollectionViewDelegateFlowLayout
         let section = Section.allCases[section]
         switch section
         {
-        case .noUpdates where self.updatesDataSource.itemCount != 0: return .zero
+        case .noUpdates: return .zero
         case .updates where self.updatesDataSource.itemCount == 0: return .zero
         default: return UIEdgeInsets(top: 12, left: 0, bottom: 20, right: 0)
         }
@@ -2743,7 +3617,6 @@ extension MyAppsViewController: UICollectionViewDragDelegate
         
         if let indexPath = previousDestinationIndexPath
         {
-            // Access cell directly to prevent UI glitches due to race conditions when refreshing
             self.updateCell(at: indexPath)
         }
     }
@@ -2764,7 +3637,6 @@ extension MyAppsViewController: UICollectionViewDropDelegate
             let installedApp = session.items.first?.localObject as? InstalledApp
         else { return UICollectionViewDropProposal(operation: .cancel) }
         
-        // Retrieve header attributes for location calculations.
         guard
             let activeAppsHeaderAttributes = collectionView.layoutAttributesForSupplementaryElement(ofKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: Section.activeApps.rawValue)),
             let inactiveAppsHeaderAttributes = collectionView.layoutAttributesForSupplementaryElement(ofKind: UICollectionView.elementKindSectionHeader, at: IndexPath(item: 0, section: Section.inactiveApps.rawValue))
@@ -2774,8 +3646,6 @@ extension MyAppsViewController: UICollectionViewDropDelegate
         
         defer
         {
-            // Animate selection changes.
-            
             if dropDestinationIndexPath != self.dropDestinationIndexPath
             {
                 let previousIndexPath = self.dropDestinationIndexPath
@@ -2786,7 +3656,6 @@ extension MyAppsViewController: UICollectionViewDropDelegate
                 let propertyAnimator = UIViewPropertyAnimator(springTimingParameters: UISpringTimingParameters()) {
                     for indexPath in indexPaths
                     {
-                        // Access cell directly so we can animate it correctly.
                         self.updateCell(at: indexPath)
                     }
                 }
@@ -2798,16 +3667,12 @@ extension MyAppsViewController: UICollectionViewDropDelegate
         
         if installedApp.isActive
         {
-            // Deactivating
-            
             if point.y > inactiveAppsHeaderAttributes.frame.minY
             {
-                // Inactive apps section.
                 return UICollectionViewDropProposal(operation: .copy, intent: .insertAtDestinationIndexPath)
             }
             else if point.y > activeAppsHeaderAttributes.frame.minY
             {
-                // Active apps section.
                 return UICollectionViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
             }
             else
@@ -2817,15 +3682,11 @@ extension MyAppsViewController: UICollectionViewDropDelegate
         }
         else
         {
-            // Activating
-            
             guard point.y > activeAppsHeaderAttributes.frame.minY else {
-                // Above active apps section.
                 return UICollectionViewDropProposal(operation: .cancel)
             }
             
             guard point.y < inactiveAppsHeaderAttributes.frame.minY else {
-                // Inactive apps section.
                 return UICollectionViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
             }
             
@@ -2834,26 +3695,19 @@ extension MyAppsViewController: UICollectionViewDropDelegate
             
             if installedApp.requiredActiveSlots <= availableActiveApps
             {
-                // Enough active app slots, so no need to deactivate app first.
                 return UICollectionViewDropProposal(operation: .copy, intent: .insertAtDestinationIndexPath)
             }
             else
             {
-                // Not enough active app slots, so we need to deactivate an app.
-                
-                // Provided destinationIndexPath is inaccurate.
                 guard let indexPath = collectionView.indexPathForItem(at: point), indexPath.section == Section.activeApps.rawValue else {
-                    // Invalid destination index path.
                     return UICollectionViewDropProposal(operation: .cancel)
                 }
                 
                 let installedApp = self.dataSource.item(at: indexPath)
                 guard installedApp.bundleIdentifier != StoreApp.altstoreAppID else {
-                    // Can't deactivate AltStore.
                     return UICollectionViewDropProposal(operation: .forbidden, intent: .insertIntoDestinationIndexPath)
                 }
                 
-                // This app can be deactivated!
                 dropDestinationIndexPath = indexPath
                 return UICollectionViewDropProposal(operation: .move, intent: .insertIntoDestinationIndexPath)
             }
@@ -2913,11 +3767,6 @@ extension MyAppsViewController: NSFetchedResultsControllerDelegate
             {
             case self.activeAppsDataSource: self.didChangeActiveApps = false
             case self.updatesDataSource where !_viewDidAppear:
-                // Responding to NSFetchedResultsController updates before the collection view has
-                // been shown may throw exceptions because the collection view cannot accurately
-                // count the number of items before the update. However, if we manually call
-                // performBatchUpdates _before_ responding to updates, the collection view can get
-                // an accurate pre-update item count.
                 self.collectionView.performBatchUpdates(nil, completion: nil)
                 
             default: break
@@ -2941,7 +3790,6 @@ extension MyAppsViewController: NSFetchedResultsControllerDelegate
         switch dataSource
         {
         case self.activeAppsDataSource where type == .insert || type == .delete:
-            // Update unsupportedUpdates if there is insertion or deletion in active apps section.
             self.didChangeActiveApps = true
             
         default: break
@@ -2983,19 +3831,8 @@ extension MyAppsViewController: NSFetchedResultsControllerDelegate
                 let previousUpdateCount = self.collectionView.numberOfItems(inSection: Section.updates.rawValue)
                 let updateCount = Int(self.updatesDataSource.itemCount)
                 
-                if previousUpdateCount == 0 && updateCount > 0
+                if previousUpdateCount > 0 && updateCount == 0
                 {
-                    // Remove "No Updates Available" cell.
-                    let change = CellContentChange(type: .delete, currentIndexPath: IndexPath(item: 0, section: Section.noUpdates.rawValue), destinationIndexPath: nil)
-                    self.collectionView.add(change)
-                }
-                else if previousUpdateCount > 0 && updateCount == 0
-                {
-                    // Insert "No Updates Available" cell.
-                    let change = CellContentChange(type: .insert, currentIndexPath: nil, destinationIndexPath: IndexPath(item: 0, section: Section.noUpdates.rawValue))
-                    self.collectionView.add(change)
-                    
-                    // Update unsupported updates _before_ calling controllerDidChangeContent()
                     self.updateUnsupportedUpdates()
                 }
             
@@ -3071,7 +3908,7 @@ extension MyAppsViewController: UIViewControllerPreviewingDelegate
 }
 
 #if !os(tvOS)
-extension MyAppsViewController: UIImagePickerControllerDelegate, UINavigationControllerDelegate
+extension MyAppsViewController: UIImagePickerControllerDelegate
 {
     func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey : Any])
     {
