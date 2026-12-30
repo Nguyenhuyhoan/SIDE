@@ -2518,7 +2518,7 @@ private extension SettingsViewController {
         let iconBadge = UIView()
         iconBadge.translatesAutoresizingMaskIntoConstraints = false
         iconBadge.backgroundColor = UIColor.white.withAlphaComponent(0.20)
-        iconBadge.layer.cornerRadius = 11
+        iconBadge.layer.cornerRadius = 7.5
         iconBadge.layer.borderWidth = 1.0
         iconBadge.layer.borderColor = UIColor.white.withAlphaComponent(0.45).cgColor
 
@@ -2527,10 +2527,10 @@ private extension SettingsViewController {
         iconImageView.contentMode = .scaleAspectFit
         if let appIcon = loadSideStoreAppIcon() {
             iconImageView.image = appIcon
-            iconImageView.layer.cornerRadius = 8
+            iconImageView.layer.cornerRadius = 5.5
             iconImageView.clipsToBounds = true
         } else {
-            let symConfig = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
+            let symConfig = UIImage.SymbolConfiguration(pointSize: 13, weight: .bold)
             iconImageView.image = UIImage(systemName: "cube.box.fill", withConfiguration: symConfig)
             iconImageView.tintColor = .white
         }
@@ -2576,13 +2576,13 @@ private extension SettingsViewController {
             heroCard.topAnchor.constraint(equalTo: headerContainer.topAnchor, constant: 4),
             heroCard.bottomAnchor.constraint(equalTo: headerContainer.bottomAnchor, constant: -8),
 
-            iconBadge.widthAnchor.constraint(equalToConstant: 34),
-            iconBadge.heightAnchor.constraint(equalToConstant: 34),
+            iconBadge.widthAnchor.constraint(equalToConstant: 25),
+            iconBadge.heightAnchor.constraint(equalToConstant: 25),
 
             iconImageView.centerXAnchor.constraint(equalTo: iconBadge.centerXAnchor),
             iconImageView.centerYAnchor.constraint(equalTo: iconBadge.centerYAnchor),
-            iconImageView.widthAnchor.constraint(equalToConstant: 26),
-            iconImageView.heightAnchor.constraint(equalToConstant: 26),
+            iconImageView.widthAnchor.constraint(equalToConstant: 19),
+            iconImageView.heightAnchor.constraint(equalToConstant: 19),
 
             titleStack.centerXAnchor.constraint(equalTo: heroCard.centerXAnchor),
             titleStack.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 14),
