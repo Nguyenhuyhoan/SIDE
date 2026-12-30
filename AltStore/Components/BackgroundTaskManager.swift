@@ -6,41 +6,17 @@
 //  Copyright © 2019 Riley Testut. All rights reserved.
 //
 
-import AVFoundation
+import Foundation
+import UIKit
 
 final class BackgroundTaskManager
 {
     static let shared = BackgroundTaskManager()
     
-    private var isPlaying = false
-    
-    private let audioEngine: AVAudioEngine
-    private let player: AVAudioPlayerNode
-    private let audioFile: AVAudioFile
-    
-    private let audioEngineQueue: DispatchQueue
-    
     private init()
     {
-        self.audioEngine = AVAudioEngine()
-        self.audioEngine.mainMixerNode.outputVolume = 0.0
-        
-        self.player = AVAudioPlayerNode()
-        self.audioEngine.attach(self.player)
-        
-        do
-        {
-            let audioFileURL = Bundle.main.url(forResource: "Silence", withExtension: "m4a")!
-            
-            self.audioFile = try AVAudioFile(forReading: audioFileURL)
-            self.audioEngine.connect(self.player, to: self.audioEngine.mainMixerNode, format: self.audioFile.processingFormat)
-        }
-        catch
-        {
-            fatalError("Error. \(error)")
-        }
-        
-        self.audioEngineQueue = DispatchQueue(label: "com.altstore.BackgroundTaskManager")
+        // ĐÃ XÓA BỎ HOÀN TOÀN AVAudioEngine & Silence.m4a!
+        // Không bật phần cứng âm thanh, không hao pin, không xung đột tai nghe/nhạc nền.
     }
 }
 
@@ -48,54 +24,27 @@ extension BackgroundTaskManager
 {
     func performExtendedBackgroundTask(taskHandler: @escaping ((Result<Void, Error>, @escaping () -> Void) -> Void))
     {
-        func finish()
-        {
-            self.player.stop()
-            self.audioEngine.stop()
-            
-            self.isPlaying = false
+        // Sử dụng API chính thống siêu nhẹ của iOS để giữ kết nối khi người dùng vuốt ra màn hình chính
+        // mà không cần giả lập phát nhạc ngầm gây nóng máy.
+        var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+        
+        let endTask = {
+            if bgTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskID)
+                bgTaskID = .invalid
+            }
         }
         
-        self.audioEngineQueue.sync {
-            do
-            {
-                try AVAudioSession.sharedInstance().setCategory(.playback, options: .mixWithOthers)
-                try AVAudioSession.sharedInstance().setActive(true)
-                
-                // Schedule audio file buffers.
-                self.scheduleAudioFile()
-                self.scheduleAudioFile()
-                
-                let outputFormat = self.audioEngine.outputNode.outputFormat(forBus: 0)
-                self.audioEngine.connect(self.audioEngine.mainMixerNode, to: self.audioEngine.outputNode, format: outputFormat)
-                
-                try self.audioEngine.start()
-                self.player.play()
-                
-                self.isPlaying = true
-                
-                taskHandler(.success(())) {
-                    finish()
-                }
+        DispatchQueue.main.async {
+            bgTaskID = UIApplication.shared.beginBackgroundTask(withName: "com.altstore.ExtendedBackgroundTask") {
+                // Tự động giải phóng an toàn nếu hết thời gian cho phép của iOS (tránh treo ngầm gây hao pin)
+                endTask()
             }
-            catch
-            {
-                taskHandler(.failure(error)) {
-                    finish()
+            
+            taskHandler(.success(())) {
+                DispatchQueue.main.async {
+                    endTask()
                 }
-            }
-        }
-    }
-}
-
-private extension BackgroundTaskManager
-{
-    func scheduleAudioFile()
-    {
-        self.player.scheduleFile(self.audioFile, at: nil) {
-            self.audioEngineQueue.async {
-                guard self.isPlaying else { return }
-                self.scheduleAudioFile()
             }
         }
     }
