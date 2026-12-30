@@ -7,7 +7,824 @@
 //
 
 import UIKit
+import SwiftUI
 import SideSign
+
+private struct PipelineCSSTheme {
+    static let white = UIColor.white
+    static let blue = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 64/255, green: 156/255, blue: 255/255, alpha: 1.0)
+            : UIColor(red: 0/255, green: 122/255, blue: 255/255, alpha: 1.0)
+    }
+    static let purple = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 162/255, green: 120/255, blue: 248/255, alpha: 1.0)
+            : UIColor(red: 111/255, green: 66/255, blue: 193/255, alpha: 1.0)
+    }
+    static let green = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 56/255, green: 212/255, blue: 96/255, alpha: 1.0)
+            : UIColor(red: 36/255, green: 162/255, blue: 68/255, alpha: 1.0)
+    }
+    static let red = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 255/255, green: 88/255, blue: 104/255, alpha: 1.0)
+            : UIColor(red: 220/255, green: 53/255, blue: 69/255, alpha: 1.0)
+    }
+    static let magenta = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 255/255, green: 82/255, blue: 142/255, alpha: 1.0)
+            : UIColor(red: 228/255, green: 30/255, blue: 99/255, alpha: 1.0)
+    }
+
+    static let cornerRadius: CGFloat = 18.0
+    static let innerCornerRadius: CGFloat = 14.0
+
+    static let suiPrimary = SwiftUI.Color(blue)
+    static let suiSecondary = SwiftUI.Color(purple)
+    static let suiGreen = SwiftUI.Color(green)
+    static let suiOrange = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 255/255, green: 154/255, blue: 56/255, alpha: 1.0)
+            : UIColor(red: 245/255, green: 122/255, blue: 16/255, alpha: 1.0)
+    })
+    static let suiRed = SwiftUI.Color(red)
+    static let suiMagenta = SwiftUI.Color(magenta)
+    static let suiPureBlack = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 243/255, green: 246/255, blue: 252/255, alpha: 1.0)
+            : UIColor(red: 15/255, green: 20/255, blue: 32/255, alpha: 1.0)
+    })
+    static let suiSubText = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 175/255, green: 186/255, blue: 210/255, alpha: 1.0)
+            : UIColor(red: 82/255, green: 92/255, blue: 112/255, alpha: 1.0)
+    })
+    static let suiCardBackground = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 27/255, green: 31/255, blue: 48/255, alpha: 1.0)
+            : UIColor.white
+    })
+    static let suiInnerRowBackground = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 36/255, green: 42/255, blue: 62/255, alpha: 1.0)
+            : UIColor(red: 245/255, green: 248/255, blue: 255/255, alpha: 1.0)
+    })
+    static let suiBorder = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(white: 1.0, alpha: 0.11)
+            : UIColor(red: 220/255, green: 226/255, blue: 236/255, alpha: 1.0)
+    })
+    static let suiInnerBorder = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(white: 1.0, alpha: 0.09)
+            : UIColor(red: 222/255, green: 229/255, blue: 240/255, alpha: 1.0)
+    })
+    static let suiModalOuterBorder = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(white: 1.0, alpha: 0.16)
+            : UIColor.white.withAlphaComponent(0.88)
+    })
+    static let suiCardShadow = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.black.withAlphaComponent(0.32)
+            : UIColor(red: 0/255, green: 123/255, blue: 255/255, alpha: 0.09)
+    })
+
+    static let suiBgStart = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 17/255, green: 19/255, blue: 31/255, alpha: 1.0)
+            : UIColor(red: 243/255, green: 226/255, blue: 255/255, alpha: 1.0)
+    })
+    static let suiBgEnd = SwiftUI.Color(UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 12/255, green: 23/255, blue: 38/255, alpha: 1.0)
+            : UIColor(red: 224/255, green: 246/255, blue: 255/255, alpha: 1.0)
+    })
+
+    static var suiPageGradient: LinearGradient {
+        LinearGradient(
+            colors: [suiBgStart, suiBgEnd],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    static var suiHeroGradient: LinearGradient {
+        LinearGradient(
+            colors: [
+                SwiftUI.Color(UIColor { trait in
+                    trait.userInterfaceStyle == .dark
+                        ? UIColor(red: 22/255, green: 106/255, blue: 228/255, alpha: 0.92)
+                        : UIColor(red: 0/255, green: 123/255, blue: 255/255, alpha: 0.95)
+                }),
+                SwiftUI.Color(UIColor { trait in
+                    trait.userInterfaceStyle == .dark
+                        ? UIColor(red: 98/255, green: 54/255, blue: 184/255, alpha: 0.90)
+                        : UIColor(red: 111/255, green: 66/255, blue: 193/255, alpha: 0.92)
+                })
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    static var suiAccentUnderlineGradient: LinearGradient {
+        LinearGradient(
+            colors: [suiPrimary, suiSecondary],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+}
+
+private struct PipelineBounceButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some SwiftUI.View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .offset(x: configuration.isPressed ? 3 : 0, y: configuration.isPressed ? -1 : 0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.62), value: configuration.isPressed)
+    }
+}
+
+private struct SmartBundleIDCenterModalView: SwiftUI.View {
+    let initialBundleID: String
+    let appName: String
+    let teamID: String
+    let reusableAppIDs: [ReusableAppIDCandidate]
+    let overwritableApps: [OverwritableAppCandidate]
+    let onComplete: ((String, Bool)?) -> Void
+
+    @State private var isManualExpanded: Bool = false
+    @State private var customBundleIDText: String
+    @State private var appendTeamID: Bool = true
+
+    init(
+        initialBundleID: String,
+        appName: String,
+        teamID: String,
+        reusableAppIDs: [ReusableAppIDCandidate],
+        overwritableApps: [OverwritableAppCandidate],
+        onComplete: @escaping ((String, Bool)?) -> Void
+    ) {
+        self.initialBundleID = initialBundleID
+        self.appName = appName
+        self.teamID = teamID
+        self.reusableAppIDs = reusableAppIDs
+        self.overwritableApps = overwritableApps
+        self.onComplete = onComplete
+        self._customBundleIDText = State(initialValue: initialBundleID)
+    }
+
+    private func remainingDaysText(for date: Date?) -> String {
+        guard let date else { return "∞" }
+        let seconds = date.timeIntervalSinceNow
+        guard seconds > 0 else { return "0d" }
+        let days = Int(ceil(seconds / 86400.0))
+        return "\(days)d"
+    }
+
+    private func displayCleanBundleID(_ fullID: String) -> String {
+        let trimmed = fullID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTeam = teamID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTeam.isEmpty else { return trimmed }
+
+        let suffix = ".\(cleanTeam)"
+        if trimmed.lowercased().hasSuffix(suffix.lowercased()), trimmed.count > suffix.count {
+            return String(trimmed.dropLast(suffix.count))
+        }
+        return trimmed
+    }
+
+    var body: some SwiftUI.View {
+        ZStack {
+            SwiftUI.Color.black.opacity(0.44)
+                .ignoresSafeArea()
+
+            VStack(spacing: 11) {
+                ZStack(alignment: .topTrailing) {
+                    Circle()
+                        .fill(SwiftUI.Color.white.opacity(0.12))
+                        .frame(width: 95, height: 95)
+                        .offset(x: 28, y: -35)
+
+                    VStack(spacing: 4) {
+                        HStack(spacing: 7) {
+                            ZStack {
+                                Circle()
+                                    .fill(SwiftUI.Color.white.opacity(0.22))
+                                    .frame(width: 28, height: 28)
+                                SwiftUI.Image(systemName: "shield.lefthalf.filled.badge.checkmark")
+                                    .font(.system(size: 13.5, weight: .bold))
+                                    .foregroundColor(.white)
+                            }
+                            SwiftUI.Text(appName.isEmpty ? "Chọn Định Danh (App ID)" : "Cài đặt: \(appName)")
+                                .font(.system(size: 17, weight: .heavy, design: .rounded))
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                                .shadow(color: SwiftUI.Color.black.opacity(0.25), radius: 3, x: 0, y: 2)
+                        }
+
+                        SwiftUI.Text("Tự động gộp mọi tiện ích mở rộng vào 1 ID chính duy nhất")
+                            .font(.system(size: 12.2, weight: .semibold))
+                            .foregroundColor(SwiftUI.Color.white.opacity(0.96))
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity)
+                }
+                .background(PipelineCSSTheme.suiHeroGradient)
+                .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius, style: .continuous)
+                        .stroke(SwiftUI.Color.white.opacity(0.32), lineWidth: 1.2)
+                )
+                .shadow(color: PipelineCSSTheme.suiPrimary.opacity(0.24), radius: 12, x: 0, y: 5)
+
+                VStack(spacing: 10) {
+                    SwiftUI.Button {
+                        onComplete((initialBundleID, true))
+                    } label: {
+                        HStack(spacing: 9) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(PipelineCSSTheme.suiPrimary.opacity(0.14))
+                                    .frame(width: 36, height: 36)
+                                SwiftUI.Image(systemName: "plus.app.fill")
+                                    .font(.system(size: 17, weight: .bold))
+                                    .foregroundColor(PipelineCSSTheme.suiPrimary)
+                            }
+
+                            VStack(alignment: .leading, spacing: 2.5) {
+                                SwiftUI.Text("Dùng ID gốc của IPA")
+                                    .font(.system(size: 14.5, weight: .bold))
+                                    .foregroundColor(PipelineCSSTheme.suiPureBlack)
+
+                                SwiftUI.Text(displayCleanBundleID(initialBundleID))
+                                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.75)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            SwiftUI.Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(PipelineCSSTheme.suiPrimary)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 10)
+                        .background(PipelineCSSTheme.suiInnerRowBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous)
+                                .stroke(PipelineCSSTheme.suiPrimary.opacity(0.55), lineWidth: 1.2)
+                        )
+                    }
+                    .buttonStyle(PipelineBounceButtonStyle())
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(PipelineCSSTheme.suiGreen.opacity(0.15))
+                                    .frame(width: 21, height: 21)
+                                SwiftUI.Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(PipelineCSSTheme.suiGreen)
+                            }
+                            SwiftUI.Text("Dùng lại ID cũ")
+                                .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                                .foregroundColor(PipelineCSSTheme.suiGreen)
+                            Spacer()
+                        }
+
+                        if reusableAppIDs.isEmpty {
+                            HStack(spacing: 8) {
+                                SwiftUI.Image(systemName: "info.circle.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(PipelineCSSTheme.suiSecondary)
+                                SwiftUI.Text("Hiện không có ID cũ nào rảnh rỗi ngoài các ứng dụng đang hoạt động.")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(PipelineCSSTheme.suiCardBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(PipelineCSSTheme.suiInnerBorder, lineWidth: 1)
+                            )
+                        } else {
+                            ScrollView(.vertical, showsIndicators: true) {
+                                VStack(spacing: 6) {
+                                    ForEach(reusableAppIDs) { candidate in
+                                        SwiftUI.Button {
+                                            onComplete((candidate.fullBundleIdentifier, false))
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                ZStack {
+                                                    Circle()
+                                                        .fill(PipelineCSSTheme.suiGreen.opacity(0.14))
+                                                        .frame(width: 26, height: 26)
+                                                    SwiftUI.Image(systemName: "bolt.shield.fill")
+                                                        .font(.system(size: 12.5, weight: .bold))
+                                                        .foregroundColor(PipelineCSSTheme.suiGreen)
+                                                }
+
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    SwiftUI.Text(candidate.name)
+                                                        .font(.system(size: 13.5, weight: .bold))
+                                                        .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                                        .lineLimit(1)
+
+                                                    SwiftUI.Text(displayCleanBundleID(candidate.fullBundleIdentifier))
+                                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                                        .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                                        .lineLimit(2)
+                                                        .minimumScaleFactor(0.72)
+                                                        .fixedSize(horizontal: false, vertical: true)
+                                                        .multilineTextAlignment(.leading)
+                                                }
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                                VStack(alignment: .trailing, spacing: 2) {
+                                                    SwiftUI.Text("0 ID")
+                                                        .font(.system(size: 10, weight: .bold))
+                                                        .foregroundColor(PipelineCSSTheme.suiGreen)
+                                                        .padding(.horizontal, 5)
+                                                        .padding(.vertical, 1.5)
+                                                        .background(
+                                                            Capsule()
+                                                                .fill(PipelineCSSTheme.suiGreen.opacity(0.15))
+                                                        )
+
+                                                    SwiftUI.Text(remainingDaysText(for: candidate.expirationDate))
+                                                        .font(.system(size: 10.5, weight: .bold))
+                                                        .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                                }
+                                                .fixedSize()
+                                            }
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 8)
+                                            .background(PipelineCSSTheme.suiCardBackground)
+                                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                    .stroke(PipelineCSSTheme.suiGreen.opacity(0.42), lineWidth: 1.1)
+                                            )
+                                        }
+                                        .buttonStyle(PipelineBounceButtonStyle())
+                                    }
+                                }
+                                .padding(1)
+                            }
+                            .frame(maxHeight: min(CGFloat(reusableAppIDs.count) * 60.0, 155.0))
+                        }
+                    }
+                    .padding(9)
+                    .background(PipelineCSSTheme.suiInnerRowBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous)
+                            .stroke(PipelineCSSTheme.suiInnerBorder, lineWidth: 1.1)
+                    )
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(PipelineCSSTheme.suiOrange.opacity(0.16))
+                                    .frame(width: 21, height: 21)
+                                SwiftUI.Image(systemName: "arrow.down.doc.fill")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundColor(PipelineCSSTheme.suiOrange)
+                            }
+                            SwiftUI.Text("Cài đè lên App")
+                                .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                                .foregroundColor(PipelineCSSTheme.suiOrange)
+                            Spacer()
+                        }
+
+                        if overwritableApps.isEmpty {
+                            HStack(spacing: 8) {
+                                SwiftUI.Image(systemName: "info.circle.fill")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(PipelineCSSTheme.suiSecondary)
+                                SwiftUI.Text("Chưa có ứng dụng nào trên máy có thể cài đè.")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(PipelineCSSTheme.suiCardBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .stroke(PipelineCSSTheme.suiInnerBorder, lineWidth: 1)
+                            )
+                        } else {
+                            ScrollView(.vertical, showsIndicators: true) {
+                                VStack(spacing: 6) {
+                                    ForEach(overwritableApps) { appCandidate in
+                                        SwiftUI.Button {
+                                            onComplete((appCandidate.fullBundleIdentifier, false))
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                ZStack {
+                                                    Circle()
+                                                        .fill(PipelineCSSTheme.suiOrange.opacity(0.15))
+                                                        .frame(width: 26, height: 26)
+                                                    SwiftUI.Image(systemName: "square.and.arrow.down.on.square.fill")
+                                                        .font(.system(size: 12, weight: .bold))
+                                                        .foregroundColor(PipelineCSSTheme.suiOrange)
+                                                }
+
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    HStack(spacing: 5) {
+                                                        SwiftUI.Text(appCandidate.name)
+                                                            .font(.system(size: 13.5, weight: .bold))
+                                                            .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                                            .lineLimit(1)
+
+                                                        if let ver = appCandidate.version, !ver.isEmpty {
+                                                            SwiftUI.Text("v\(ver)")
+                                                                .font(.system(size: 10.5, weight: .bold))
+                                                                .foregroundColor(PipelineCSSTheme.suiSecondary)
+                                                                .lineLimit(1)
+                                                        }
+                                                    }
+
+                                                    SwiftUI.Text(displayCleanBundleID(appCandidate.fullBundleIdentifier))
+                                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                                                        .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                                        .lineLimit(2)
+                                                        .minimumScaleFactor(0.72)
+                                                        .fixedSize(horizontal: false, vertical: true)
+                                                        .multilineTextAlignment(.leading)
+                                                }
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                                VStack(alignment: .trailing, spacing: 2) {
+                                                    SwiftUI.Text("Cài đè")
+                                                        .font(.system(size: 10, weight: .bold))
+                                                        .foregroundColor(PipelineCSSTheme.suiOrange)
+                                                        .padding(.horizontal, 5.5)
+                                                        .padding(.vertical, 1.5)
+                                                        .background(
+                                                            Capsule()
+                                                                .fill(PipelineCSSTheme.suiOrange.opacity(0.15))
+                                                        )
+
+                                                    SwiftUI.Text(remainingDaysText(for: appCandidate.expirationDate))
+                                                        .font(.system(size: 10.5, weight: .bold))
+                                                        .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                                }
+                                                .fixedSize()
+                                            }
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 8)
+                                            .background(PipelineCSSTheme.suiCardBackground)
+                                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                    .stroke(PipelineCSSTheme.suiOrange.opacity(0.45), lineWidth: 1.1)
+                                            )
+                                        }
+                                        .buttonStyle(PipelineBounceButtonStyle())
+                                    }
+                                }
+                                .padding(1)
+                            }
+                            .frame(maxHeight: min(CGFloat(overwritableApps.count) * 60.0, 145.0))
+                        }
+                    }
+                    .padding(9)
+                    .background(PipelineCSSTheme.suiInnerRowBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous)
+                            .stroke(PipelineCSSTheme.suiInnerBorder, lineWidth: 1.1)
+                    )
+
+                    VStack(spacing: 8) {
+                        SwiftUI.Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isManualExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                SwiftUI.Image(systemName: "pencil.and.outline")
+                                    .font(.system(size: 13.5, weight: .bold))
+                                    .foregroundColor(PipelineCSSTheme.suiSecondary)
+                                SwiftUI.Text("Tự nhập Bundle ID tùy chỉnh khác")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                Spacer()
+                                SwiftUI.Image(systemName: isManualExpanded ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(PipelineCSSTheme.suiSecondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 9)
+                            .background(PipelineCSSTheme.suiInnerRowBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous)
+                                    .stroke(PipelineCSSTheme.suiInnerBorder, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(PipelineBounceButtonStyle())
+
+                        if isManualExpanded {
+                            VStack(spacing: 8) {
+                                TextField("com.example.app", text: $customBundleIDText)
+                                    .textInputAutocapitalization(.never)
+                                    .disableAutocorrection(true)
+                                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8.5)
+                                    .background(PipelineCSSTheme.suiCardBackground)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .stroke(PipelineCSSTheme.suiPrimary.opacity(0.45), lineWidth: 1)
+                                    )
+
+                                SwiftUI.Button {
+                                    let trimmed = customBundleIDText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let rawID = trimmed.isEmpty ? initialBundleID : trimmed
+                                    let sanitized = InfoPlistParser.sanitizeBundleID(rawID)
+                                    onComplete((sanitized.isEmpty ? initialBundleID : sanitized, true))
+                                } label: {
+                                    SwiftUI.Text("Bắt đầu Cài Đặt")
+                                        .font(.system(size: 13.5, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 9.5)
+                                        .background(PipelineCSSTheme.suiPrimary)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                }
+                                .buttonStyle(PipelineBounceButtonStyle())
+                            }
+                            .padding(9)
+                            .background(PipelineCSSTheme.suiInnerRowBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous)
+                                    .stroke(PipelineCSSTheme.suiInnerBorder, lineWidth: 1)
+                            )
+                        }
+                    }
+                }
+                .padding(11)
+                .background(PipelineCSSTheme.suiCardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius, style: .continuous)
+                        .stroke(PipelineCSSTheme.suiBorder, lineWidth: 1.1)
+                )
+                .shadow(color: PipelineCSSTheme.suiCardShadow, radius: 14, x: 0, y: 6)
+
+                SwiftUI.Button {
+                    onComplete(nil)
+                } label: {
+                    HStack(spacing: 8) {
+                        SwiftUI.Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16, weight: .bold))
+                        SwiftUI.Text("Hủy cài đặt")
+                            .font(.system(size: 15.5, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(
+                        LinearGradient(
+                            colors: [PipelineCSSTheme.suiRed, PipelineCSSTheme.suiMagenta.opacity(0.85)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous))
+                    .shadow(color: PipelineCSSTheme.suiRed.opacity(0.32), radius: 6, x: 0, y: 3)
+                }
+                .buttonStyle(PipelineBounceButtonStyle())
+            }
+            .padding(12)
+            .background(PipelineCSSTheme.suiPageGradient)
+            .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius + 4, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius + 4, style: .continuous)
+                    .stroke(PipelineCSSTheme.suiModalOuterBorder, lineWidth: 1.5)
+            )
+            .shadow(color: SwiftUI.Color.black.opacity(0.32), radius: 22, x: 0, y: 10)
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 10)
+        }
+    }
+}
+
+private enum ExtensionAlertChoice {
+    case keepAllMainProfile
+    case keepAllSeparateAppIDs
+    case removeAll
+    case chooseCustom
+    case cancel
+}
+
+private struct ExtensionDecisionCenterModalView: SwiftUI.View {
+    let onSelect: (ExtensionAlertChoice) -> Void
+
+    var body: some SwiftUI.View {
+        ZStack {
+            SwiftUI.Color.black.opacity(0.42)
+                .ignoresSafeArea()
+
+            VStack(spacing: 12) {
+                ZStack(alignment: .topTrailing) {
+                    Circle()
+                        .fill(SwiftUI.Color.white.opacity(0.12))
+                        .frame(width: 85, height: 85)
+                        .offset(x: 25, y: -30)
+
+                    VStack(spacing: 3) {
+                        HStack(spacing: 7) {
+                            ZStack {
+                                Circle()
+                                    .fill(SwiftUI.Color.white.opacity(0.22))
+                                    .frame(width: 26, height: 26)
+                                SwiftUI.Image(systemName: "puzzlepiece.extension.fill")
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundColor(.white)
+                            }
+                            SwiftUI.Text("Tiện Ích Mở Rộng (Extensions)")
+                                .font(.system(size: 16.5, weight: .heavy, design: .rounded))
+                                .foregroundColor(.white)
+                                .shadow(color: SwiftUI.Color.black.opacity(0.25), radius: 3, x: 0, y: 2)
+                        }
+                        SwiftUI.Text("Chọn phương thức xử lý App ID cho các tiện ích đi kèm")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(SwiftUI.Color.white.opacity(0.95))
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity)
+                }
+                .background(PipelineCSSTheme.suiHeroGradient)
+                .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius, style: .continuous)
+                        .stroke(SwiftUI.Color.white.opacity(0.32), lineWidth: 1.2)
+                )
+                .shadow(color: PipelineCSSTheme.suiPrimary.opacity(0.22), radius: 10, x: 0, y: 4)
+
+                VStack(spacing: 9) {
+                    optionButton(
+                        icon: "shield.lefthalf.filled.badge.checkmark",
+                        iconColor: PipelineCSSTheme.suiGreen,
+                        title: "Giữ tất cả 1 cách thông minh",
+                        subtitle: "Giữ nguyên tất cả tiện ích chỉ dùng 1 App ID",
+                        borderColor: PipelineCSSTheme.suiGreen.opacity(0.55)
+                    ) {
+                        onSelect(.keepAllMainProfile)
+                    }
+
+                    optionButton(
+                        icon: "key.radiowaves.forward.fill",
+                        iconColor: PipelineCSSTheme.suiPrimary,
+                        title: "Giữ tất cả và tạo App ID riêng",
+                        subtitle: "Đăng ký từng App ID riêng cho mỗi tiện ích (Tốn nhiều ID)",
+                        borderColor: PipelineCSSTheme.suiInnerBorder
+                    ) {
+                        onSelect(.keepAllSeparateAppIDs)
+                    }
+
+                    optionButton(
+                        icon: "checklist",
+                        iconColor: PipelineCSSTheme.suiSecondary,
+                        title: "Tùy chọn từng tiện ích...",
+                        subtitle: "Chọn các tiện ích muốn giữ hoặc gỡ bỏ",
+                        borderColor: PipelineCSSTheme.suiInnerBorder
+                    ) {
+                        onSelect(.chooseCustom)
+                    }
+
+                    optionButton(
+                        icon: "trash.fill",
+                        iconColor: PipelineCSSTheme.suiRed,
+                        title: "Gỡ bỏ tất cả tiện ích",
+                        subtitle: "Chỉ cài ứng dụng chính, chỉ dùng 1 App ID",
+                        borderColor: PipelineCSSTheme.suiRed.opacity(0.38)
+                    ) {
+                        onSelect(.removeAll)
+                    }
+                }
+                .padding(12)
+                .background(PipelineCSSTheme.suiCardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius, style: .continuous)
+                        .stroke(PipelineCSSTheme.suiBorder, lineWidth: 1.1)
+                )
+                .shadow(color: PipelineCSSTheme.suiCardShadow, radius: 14, x: 0, y: 6)
+
+                SwiftUI.Button {
+                    onSelect(.cancel)
+                } label: {
+                    HStack(spacing: 8) {
+                        SwiftUI.Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16, weight: .bold))
+                        SwiftUI.Text("Hủy cài đặt")
+                            .font(.system(size: 15.5, weight: .bold))
+                    }
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12.5)
+                    .background(
+                        LinearGradient(
+                            colors: [PipelineCSSTheme.suiRed, PipelineCSSTheme.suiMagenta.opacity(0.85)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous))
+                    .shadow(color: PipelineCSSTheme.suiRed.opacity(0.32), radius: 6, x: 0, y: 3)
+                }
+                .buttonStyle(PipelineBounceButtonStyle())
+            }
+            .padding(14)
+            .background(PipelineCSSTheme.suiPageGradient)
+            .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius + 4, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PipelineCSSTheme.cornerRadius + 4, style: .continuous)
+                    .stroke(PipelineCSSTheme.suiModalOuterBorder, lineWidth: 1.5)
+            )
+            .shadow(color: SwiftUI.Color.black.opacity(0.32), radius: 22, x: 0, y: 10)
+            .frame(maxWidth: 380)
+            .padding(.horizontal, 20)
+        }
+    }
+
+    @ViewBuilder
+    private func optionButton(
+        icon: String,
+        iconColor: SwiftUI.Color,
+        title: String,
+        subtitle: String,
+        borderColor: SwiftUI.Color,
+        action: @escaping () -> Void
+    ) -> some SwiftUI.View {
+        SwiftUI.Button(action: action) {
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(iconColor.opacity(0.14))
+                        .frame(width: 38, height: 38)
+                    SwiftUI.Image(systemName: icon)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(iconColor)
+                }
+
+                VStack(alignment: .leading, spacing: 2.5) {
+                    SwiftUI.Text(title)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(PipelineCSSTheme.suiPureBlack)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+
+                    SwiftUI.Text(subtitle)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(PipelineCSSTheme.suiSubText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer(minLength: 4)
+
+                SwiftUI.Image(systemName: "chevron.right")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(PipelineCSSTheme.suiPrimary)
+            }
+            .padding(11)
+            .background(PipelineCSSTheme.suiInnerRowBackground)
+            .clipShape(RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PipelineCSSTheme.innerCornerRadius, style: .continuous)
+                    .stroke(borderColor, lineWidth: 1.2)
+            )
+        }
+        .buttonStyle(PipelineBounceButtonStyle())
+    }
+}
 
 final class PipelineHandler: PipelineExecutionHandler, 
                              PreflightChecksHandler, 
@@ -52,25 +869,30 @@ final class PipelineHandler: PipelineExecutionHandler,
             return false
         }
         
-        let title = NSLocalizedString("Bundle ID Mismatch", comment: "")
-        let message = String(format: NSLocalizedString("The app you are installing has a bundle ID (%@) that does not match the active app (%@). Would you like to proceed?", comment: ""), targetID, activeEffectiveID)
+        let title = "Không Khớp Bundle ID"
+        let message = String(
+            format: "Ứng dụng bạn đang cài đặt có Bundle ID (%@) không khớp với ứng dụng đang hoạt động (%@). Bạn có muốn tiếp tục không?",
+            targetID,
+            activeEffectiveID
+        )
         
         return await withCheckedContinuation { continuation in
             let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
+            alertController.view.tintColor = PipelineCSSTheme.blue
+            alertController.addAction(UIAlertAction(title: "Hủy", style: .cancel) { _ in
                 continuation.resume(returning: false)
             })
-            alertController.addAction(UIAlertAction(title: NSLocalizedString("Proceed", comment: ""), style: .default) { _ in
+            alertController.addAction(UIAlertAction(title: "Tiếp tục", style: .default) { _ in
                 continuation.resume(returning: true)
             })
             presenter.present(alertController, animated: true)
         }
     }
-    
+
     @MainActor
     func reviewPermissions(_ permissions: [ALTEntitlement], for app: AppProtocol, mode: PermissionReviewMode) async throws {
         guard let presenter = self.activePresenter else {
-            throw OperationError.invalidParameters("PipelineHandler: Cannot review permissions because presenting view controller is unavailable")
+            throw OperationError.invalidParameters("PipelineHandler: Không thể kiểm tra quyền vì màn hình hiển thị không khả dụng")
         }
         let reviewPermissionsViewController = ReviewPermissionsViewController(app: app, permissions: permissions, mode: mode)
         let navigationController = UINavigationController(rootViewController: reviewPermissionsViewController)
@@ -87,7 +909,7 @@ final class PipelineHandler: PipelineExecutionHandler,
             presenter.present(navigationController, animated: true)
         }
     }
-    
+
     @MainActor
     func selectAppExtensionsToRemove(
         appBundle: ALTApplication,
@@ -98,96 +920,124 @@ final class PipelineHandler: PipelineExecutionHandler,
             return .removeSelected(excessExtensions)
         }
         
-        return try await withCheckedThrowingContinuation { continuation in
-            let firstSentence: String
-            if UserDefaults.standard.activeAppLimitIncludesExtensions {
-                firstSentence = NSLocalizedString("Non-developer Apple IDs are limited to 3 active apps and app extensions.", comment: "")
-            } else {
-                firstSentence = NSLocalizedString("Non-developer Apple IDs are limited to creating 10 App IDs per week.", comment: "")
+        let step1Choice: ExtensionAlertChoice = await withCheckedContinuation { continuation in
+            var hasResumed = false
+            let resumeOnce: (ExtensionAlertChoice) -> Void = { choice in
+                guard !hasResumed else { return }
+                hasResumed = true
+                continuation.resume(returning: choice)
             }
-            
-            let message = firstSentence + " " + NSLocalizedString("Would you like to remove this app's extensions so they don't count towards your limit? There are \(appBundle.appExtensions.count) Extensions", comment: "")
-            
-            let alertController = UIAlertController(title: NSLocalizedString("App Contains Extensions", comment: ""), message: message, preferredStyle: .alert)
-            alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style, handler: { _ in
-                continuation.resume(throwing: OperationError.cancelled)
-            }))
-            alertController.addAction(UIAlertAction(title: NSLocalizedString("Keep App Extensions (Use Main Profile)", comment: ""), style: .default) { _ in
-                continuation.resume(returning: .keepAll(useMainProfile: true))
-            })
-            alertController.addAction(UIAlertAction(title: NSLocalizedString("Keep App Extensions (Register App ID for Each Extension)", comment: ""), style: .default) { _ in
-                continuation.resume(returning: .keepAll(useMainProfile: false))
-            })
-            alertController.addAction(UIAlertAction(title: NSLocalizedString("Remove App Extensions", comment: ""), style: .destructive) { _ in
-                continuation.resume(returning: .removeAll)
-            })
-            
-            alertController.addAction(UIAlertAction(title: NSLocalizedString("Choose App Extensions", comment: ""), style: .default) { _ in
-                let popoverContentController = AppExtensionViewHostingController(extensions: appBundle.appExtensions) { selection in
-                    continuation.resume(returning: .removeSelected(Set(selection)))
-                }
-                
-                let suiview = popoverContentController.view!
-                suiview.translatesAutoresizingMaskIntoConstraints = false
-                #if !os(tvOS)
-                popoverContentController.modalPresentationStyle = .popover
-                
-                if let popoverPresentationController = popoverContentController.popoverPresentationController {
-                    popoverPresentationController.sourceView = presenter.view
-                    popoverPresentationController.sourceRect = CGRect(x: 50, y: 50, width: 4, height: 4)
-                    popoverPresentationController.delegate = popoverContentController
-                    presenter.present(popoverContentController, animated: true)
+
+            var hostingController: UIHostingController<ExtensionDecisionCenterModalView>?
+
+            let modalView = ExtensionDecisionCenterModalView { choice in
+                if let hc = hostingController, hc.presentingViewController != nil {
+                    hc.dismiss(animated: true) {
+                        resumeOnce(choice)
+                    }
                 } else {
-                    continuation.resume(throwing: OperationError.invalidParameters("RemoveAppExtensionsOperation: popoverContentController.popoverPresentationController is nil"))
+                    resumeOnce(choice)
                 }
-                #else
-                popoverContentController.modalPresentationStyle = .blurOverFullScreen
-                presenter.present(popoverContentController, animated: true)
-                #endif
-            })
-            
-            presenter.present(alertController, animated: true) {
-                if presenter.presentedViewController == nil && !alertController.isViewLoaded {
-                    let errMsg = "RemoveAppExtensionsOperation: unable to present dialog, view context not available." +
-                                 "\nDid you move to different screen or background after starting the operation?"
-                    continuation.resume(throwing: OperationError.invalidParameters(errMsg))
+            }
+
+            let hc = UIHostingController(rootView: modalView)
+            hostingController = hc
+            hc.overrideUserInterfaceStyle = presenter.view.window?.overrideUserInterfaceStyle ?? presenter.overrideUserInterfaceStyle
+            hc.view.backgroundColor = .clear
+            hc.modalPresentationStyle = .overFullScreen
+            hc.modalTransitionStyle = .crossDissolve
+
+            presenter.present(hc, animated: true) {
+                if presenter.presentedViewController == nil && !hc.isViewLoaded {
+                    resumeOnce(.cancel)
                 }
             }
         }
+
+        switch step1Choice {
+        case .cancel:
+            throw OperationError.cancelled
+        case .keepAllMainProfile:
+            return .keepAll(useMainProfile: true)
+        case .keepAllSeparateAppIDs:
+            return .keepAll(useMainProfile: false)
+        case .removeAll:
+            return .removeAll
+        case .chooseCustom:
+            return try await presentCustomExtensionPicker(for: appBundle, from: presenter)
+        }
     }
-    
+
+    @MainActor
+    private func presentCustomExtensionPicker(
+        for appBundle: ALTApplication,
+        from presenter: UIViewController
+    ) async throws -> ExtensionRemovalDecision {
+        return try await withCheckedThrowingContinuation { continuation in
+            var hasResumed = false
+            let resumeOnce: (Result<ExtensionRemovalDecision, Error>) -> Void = { result in
+                guard !hasResumed else { return }
+                hasResumed = true
+                continuation.resume(with: result)
+            }
+
+            let popoverContentController = AppExtensionViewHostingController(extensions: appBundle.appExtensions) { selection in
+                resumeOnce(.success(.removeSelected(Set(selection))))
+            }
+
+            #if !os(tvOS)
+            popoverContentController.modalPresentationStyle = .pageSheet
+            if #available(iOS 15.0, *), let sheet = popoverContentController.sheetPresentationController {
+                sheet.detents = [.medium(), .large()]
+                sheet.prefersGrabberVisible = true
+                sheet.preferredCornerRadius = 20
+            }
+            presenter.present(popoverContentController, animated: true) {
+                if presenter.presentedViewController == nil && !popoverContentController.isViewLoaded {
+                    resumeOnce(.failure(OperationError.invalidParameters("Không thể mở danh sách tiện ích mở rộng.")))
+                }
+            }
+            #else
+            popoverContentController.modalPresentationStyle = .blurOverFullScreen
+            presenter.present(popoverContentController, animated: true)
+            #endif
+        }
+    }
+
     @MainActor
     func resolveUnsupportediOSVersion(errorDescription: String, appName: String, compatibleVersion: String) async throws -> Bool {
         guard let presenter = self.activePresenter else {
             return false
         }
         
-        let title = NSLocalizedString("Unsupported iOS Version", comment: "")
-        let message = errorDescription + "\n\n" + NSLocalizedString("Would you like to download the last version compatible with this device instead?", comment: "")
+        let title = "Phiên Bản iOS Không Hỗ Trợ"
+        let message = errorDescription + "\n\n" + "Bạn có muốn tải xuống phiên bản cuối cùng tương thích với thiết bị này không?"
         
         return await withCheckedContinuation { continuation in
             let alertController = UIAlertController(title: title, message: message, preferredStyle: .alert)
-            alertController.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: UIAlertAction.cancel.style) { _ in
+            alertController.view.tintColor = PipelineCSSTheme.blue
+            alertController.addAction(UIAlertAction(title: "Hủy", style: .cancel) { _ in
                 continuation.resume(returning: false)
             })
-            alertController.addAction(UIAlertAction(title: String(format: NSLocalizedString("Download %@ %@", comment: ""), appName, compatibleVersion), style: .default) { _ in
+            alertController.addAction(UIAlertAction(title: String(format: "Tải %@ %@", appName, compatibleVersion), style: .default) { _ in
                 continuation.resume(returning: true)
             })
             presenter.present(alertController, animated: true)
         }
     }
-    
+
     func requestBackgroundSuspension() async {
         await withCheckedContinuation { continuation in
             Task { @MainActor in
                 let alert = UIAlertController(
-                    title: "Finish Refresh",
+                    title: "Hoàn Tất Làm Mới",
                     message: """
-                    To finish refreshing, SideStore must be moved to the background. To do this, you can either go to the Home Screen manually or by hitting Continue. Please reopen SideStore after doing this.
+                    Để hoàn tất quá trình làm mới, SideStore cần được chuyển xuống chạy nền. Bạn có thể tự thoát ra Màn hình chính hoặc bấm "Tiếp tục" bên dưới, sau đó mở lại SideStore.
                     """,
                     preferredStyle: .alert
                 )
-                alert.addAction(UIAlertAction(title: NSLocalizedString("Continue", comment: ""), style: .default, handler: { _ in
+                alert.view.tintColor = PipelineCSSTheme.blue
+                alert.addAction(UIAlertAction(title: "Tiếp tục", style: .default, handler: { _ in
                     continuation.resume()
                 }))
                 
@@ -318,7 +1168,7 @@ final class PipelineHandler: PipelineExecutionHandler,
                 teamType: teamType
             )
         }
-        debugLog("[PipelineHandler] resolveEntitlementsCustomization result: \(result?.count) target(s) returned")
+        debugLog("[PipelineHandler] resolveEntitlementsCustomization result: \(result?.count ?? 0) target(s) returned")
         return result
     }
 
@@ -339,116 +1189,95 @@ final class PipelineHandler: PipelineExecutionHandler,
     }
 
     @MainActor
-    func resolveBundleIDOverride(initialBundleID: String) async throws -> (customID: String, appendTeamID: Bool)? {
-        guard let presenter = self.activePresenter else {
-            return (initialBundleID, true)
-        }
-        
-        let titleText = NSLocalizedString("AppID Customization", comment: "")
-        let messageText = NSLocalizedString("Customize the AppID if required and press 'Confirm' to proceed.", comment: "")
-        
-        let alert = UIAlertController(
-            title: titleText,
-            message: messageText,
-            preferredStyle: .alert
-        )
-        
-        let team = try await AuthManager.shared.getAuthenticatedTeam()
-        debugLog("[PipelineHandler] resolveBundleIDOverride: initialBundleID='\(initialBundleID)', teamID='\(team.identifier)', isAuthenticated=\(AuthManager.shared.isAuthenticated)")
-        let teamID = team.identifier
-        guard !teamID.isEmpty else {
-            debugLog("[PipelineHandler] resolveBundleIDOverride FAILED: teamID is empty")
-            throw OperationError.invalidParameters("Active developer team identifier is empty.")
-        }
+    func resolveBundleIDOverride(
+        initialBundleID: String,
+        appName: String,
+        teamID: String,
+        reusableAppIDs: [ReusableAppIDCandidate],
+        overwritableApps: [OverwritableAppCandidate]
+    ) async throws -> (customID: String, appendTeamID: Bool)? {
         let cleanInitialID: String = {
             let trimmed = initialBundleID.trimmingCharacters(in: .whitespacesAndNewlines)
-            let base: String
-            if !teamID.isEmpty && trimmed.hasSuffix(".\(teamID)") {
-                base = String(trimmed.dropLast((".\(teamID)").count))
-            } else {
-                base = trimmed
-            }
-            let sanitized = InfoPlistParser.sanitizeBundleID(base)
-            verboseLog("[PipelineHandler] cleanInitialID: trimmed='\(trimmed)', base='\(base)', sanitized='\(sanitized)'")
-            return sanitized
+            let sanitized = InfoPlistParser.sanitizeBundleID(trimmed)
+            return sanitized.isEmpty ? trimmed : sanitized
         }()
 
-        let checkboxView = AppendTeamIDCheckboxView(isChecked: true, teamID: teamID)
-        checkboxView.translatesAutoresizingMaskIntoConstraints = false
+        guard let presenter = self.activePresenter else {
+            return (cleanInitialID, true)
+        }
 
-        alert.addTextField { textField in
-            let initialText = !teamID.isEmpty ? "\(cleanInitialID).\(teamID)" : cleanInitialID
-            verboseLog("[PipelineHandler] resolveBundleIDOverride: setting textField.text='\(initialText)'")
-            textField.text = initialText
-            textField.autocapitalizationType = .none
-            textField.autocorrectionType = .no
-            textField.clearButtonMode = .whileEditing
-            checkboxView.attach(to: textField, teamID: teamID)
-        }
-        
-        alert.addTextField { textField in
-            textField.isUserInteractionEnabled = false
-        }
-        
-        _ = alert.view
-        if let tf1 = alert.textFields?.first, let tf1View = tf1.superview {
-            tf1View.layer.cornerRadius = 20
-            tf1View.layer.cornerCurve = .continuous
-            tf1View.layer.maskedCorners = [
-                .layerMinXMinYCorner,
-                .layerMaxXMinYCorner,
-                .layerMinXMaxYCorner,
-                .layerMaxXMaxYCorner
-            ]
-            tf1View.layer.masksToBounds = true
-            tf1View.clipsToBounds = true
-            
-            // Clear outer table grouping container so it doesn't draw flat bottom edges
-            tf1View.superview?.backgroundColor = .clear
-            tf1View.superview?.layer.borderWidth = 0
-            tf1View.superview?.layer.borderColor = UIColor.clear.cgColor
-        }
-        
-        if (alert.textFields?.count ?? 0) >= 2,
-           let tf1 = alert.textFields?.first,
-           let tf2 = alert.textFields?[1],
-           let container = tf2.superview {
-            tf2.isHidden = true
-            container.backgroundColor = .clear
-            container.layer.borderWidth = 0
-            container.layer.borderColor = UIColor.clear.cgColor
-            
-            for subview in container.subviews where subview !== checkboxView && subview !== tf2 {
-                subview.isHidden = true
-                subview.alpha = 0
-            }
-            
-            container.addSubview(checkboxView)
-            NSLayoutConstraint.activate([
-                checkboxView.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-                checkboxView.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -16),
-                checkboxView.centerYAnchor.constraint(equalTo: container.centerYAnchor)
-            ])
-        }
-        
         return await withCheckedContinuation { continuation in
-            let okAction = UIAlertAction(title: NSLocalizedString("Confirm", comment: ""), style: .default) { _ in
-                let baseID = checkboxView.cleanBaseID()
-                let customID = InfoPlistParser.sanitizeBundleID(!baseID.isEmpty ? baseID : cleanInitialID)
-                let appendTeamID = checkboxView.isChecked
-                debugLog("[PipelineHandler] resolveBundleIDOverride confirmed: baseID='\(baseID)', customID='\(customID)', appendTeamID=\(appendTeamID)")
-                continuation.resume(returning: (customID, appendTeamID))
+            var hasResumed = false
+            let resumeOnce: ((String, Bool)?) -> Void = { value in
+                guard !hasResumed else { return }
+                hasResumed = true
+                continuation.resume(returning: value)
             }
-            
-            let cancelAction = UIAlertAction(title: NSLocalizedString("Cancel", comment: ""), style: .cancel) { _ in
-                continuation.resume(returning: nil)
+
+            var hostingController: UIHostingController<SmartBundleIDCenterModalView>?
+
+            let modalView = SmartBundleIDCenterModalView(
+                initialBundleID: cleanInitialID,
+                appName: appName,
+                teamID: teamID,
+                reusableAppIDs: reusableAppIDs,
+                overwritableApps: overwritableApps
+            ) { result in
+                if let hc = hostingController, hc.presentingViewController != nil {
+                    hc.dismiss(animated: true) {
+                        resumeOnce(result)
+                    }
+                } else {
+                    resumeOnce(result)
+                }
             }
-            alert.addAction(cancelAction)
-            alert.addAction(okAction)
-            presenter.present(alert, animated: true)
+
+            let hc = UIHostingController(rootView: modalView)
+            hostingController = hc
+            hc.overrideUserInterfaceStyle = presenter.view.window?.overrideUserInterfaceStyle ?? presenter.overrideUserInterfaceStyle
+            hc.view.backgroundColor = .clear
+            hc.modalPresentationStyle = .overFullScreen
+            hc.modalTransitionStyle = .crossDissolve
+
+            presenter.present(hc, animated: true) {
+                if presenter.presentedViewController == nil && !hc.isViewLoaded {
+                    resumeOnce(nil)
+                }
+            }
         }
     }
 
+    @MainActor
+    func resolveBundleIDOverride(
+        initialBundleID: String,
+        appName: String,
+        teamID: String,
+        reusableAppIDs: [ReusableAppIDCandidate]
+    ) async throws -> (customID: String, appendTeamID: Bool)? {
+        try await resolveBundleIDOverride(
+            initialBundleID: initialBundleID,
+            appName: appName,
+            teamID: teamID,
+            reusableAppIDs: reusableAppIDs,
+            overwritableApps: []
+        )
+    }
+
+    @MainActor
+    func resolveBundleIDOverride(initialBundleID: String) async throws -> (customID: String, appendTeamID: Bool)? {
+        let team = try await AuthManager.shared.getAuthenticatedTeam()
+        let teamID = team.identifier
+        guard !teamID.isEmpty else {
+            throw OperationError.invalidParameters("Mã định danh nhóm nhà phát triển (Team ID) đang trống.")
+        }
+        return try await resolveBundleIDOverride(
+            initialBundleID: initialBundleID,
+            appName: "",
+            teamID: teamID,
+            reusableAppIDs: [],
+            overwritableApps: []
+        )
+    }
 
     @MainActor
     func resolveAppGroupMismatch(originalGroup: String, correctedGroup: String) async throws -> AppGroupResolution {
@@ -456,21 +1285,26 @@ final class PipelineHandler: PipelineExecutionHandler,
             return .correctAndProceed(correctedGroup)
         }
         
-        let title = NSLocalizedString("App Group Discrepancy", comment: "")
-        let message = String(format: NSLocalizedString("The app group '%@' does not match the app's bundle ID casing. Would you like to correct it to '%@'?", comment: ""), originalGroup, correctedGroup)
+        let title = "Sai Lệch App Group"
+        let message = String(
+            format: "Nhóm ứng dụng '%@' không khớp kiểu chữ hoa/thường với Bundle ID. Bạn có muốn tự động sửa thành '%@' không?",
+            originalGroup,
+            correctedGroup
+        )
         
         return await withCheckedContinuation { continuation in
             let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.view.tintColor = PipelineCSSTheme.blue
             
-            alert.addAction(UIAlertAction(title: NSLocalizedString("Correct & Proceed", comment: ""), style: .default) { _ in
+            alert.addAction(UIAlertAction(title: "Sửa & Tiếp tục", style: .default) { _ in
                 continuation.resume(returning: .correctAndProceed(correctedGroup))
             })
             
-            alert.addAction(UIAlertAction(title: NSLocalizedString("Keep Original", comment: ""), style: .destructive) { _ in
+            alert.addAction(UIAlertAction(title: "Giữ nguyên gốc", style: .destructive) { _ in
                 continuation.resume(returning: .keepOriginal(originalGroup))
             })
             
-            alert.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: .cancel) { _ in
+            alert.addAction(UIAlertAction(title: "Hủy", style: .cancel) { _ in
                 continuation.resume(returning: .keepOriginal(originalGroup))
             })
             
@@ -485,12 +1319,13 @@ final class PipelineHandler: PipelineExecutionHandler,
         }
 
         return try await withCheckedThrowingContinuation { continuation in
-            let title = NSLocalizedString("Customize App Icon", comment: "")
-            let message = String(format: NSLocalizedString("Would you like to choose a custom icon for '%@' or keep the original icon?", comment: ""), appName)
+            let title = "Tùy Chỉnh Biểu Tượng"
+            let message = String(format: "Bạn muốn chọn ảnh biểu tượng (Icon) mới cho '%@' hay giữ nguyên biểu tượng gốc?", appName)
 
             let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.view.tintColor = PipelineCSSTheme.blue
 
-            alert.addAction(UIAlertAction(title: NSLocalizedString("Choose from Photos", comment: ""), style: .default) { _ in
+            alert.addAction(UIAlertAction(title: "Chọn từ Thư viện ảnh", style: .default) { _ in
                 #if !os(tvOS)
                 let pickerDelegate = ImagePickerDelegateHandler { image in
                     guard let image = image,
@@ -518,7 +1353,7 @@ final class PipelineHandler: PipelineExecutionHandler,
                 #else
                 TVWebFileTransferManager.shared.startImport(
                     acceptedExtensions: ["png", "jpg", "jpeg"],
-                    title: "Upload Custom App Icon",
+                    title: "Tải lên Biểu tượng Tùy chỉnh",
                     presentingVC: presenter
                 ) { fileURL in
                     guard let fileURL = fileURL,
@@ -540,11 +1375,11 @@ final class PipelineHandler: PipelineExecutionHandler,
                 #endif
             })
 
-            alert.addAction(UIAlertAction(title: NSLocalizedString("Keep Original Icon", comment: ""), style: .default) { _ in
+            alert.addAction(UIAlertAction(title: "Giữ biểu tượng gốc", style: .default) { _ in
                 continuation.resume(returning: nil)
             })
 
-            alert.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: .cancel) { _ in
+            alert.addAction(UIAlertAction(title: "Hủy", style: .cancel) { _ in
                 continuation.resume(throwing: OperationError.cancelled)
             })
 
@@ -564,12 +1399,13 @@ final class PipelineHandler: PipelineExecutionHandler,
         }
 
         return try await withCheckedThrowingContinuation { continuation in
-            let title = NSLocalizedString("Select Provisioning Profile", comment: "")
-            let message = String(format: NSLocalizedString("Choose a provisioning profile for '%@' (%@), or use the default automatic profile.", comment: ""), appName, bundleID)
+            let title = "Chọn Hồ Sơ Cấu Hình"
+            let message = String(format: "Chọn hồ sơ cấu hình (Provisioning Profile) cho '%@' (%@) hoặc dùng hồ sơ tự động mặc định.", appName, bundleID)
 
             let alert = UIAlertController(title: title, message: message, preferredStyle: .actionSheet)
+            alert.view.tintColor = PipelineCSSTheme.blue
 
-            alert.addAction(UIAlertAction(title: NSLocalizedString("Default (Automatic Team Profile)", comment: ""), style: .default) { _ in
+            alert.addAction(UIAlertAction(title: "Mặc định (Hồ sơ nhóm tự động)", style: .default) { _ in
                 continuation.resume(returning: .defaultProfile)
             })
 
@@ -579,15 +1415,15 @@ final class PipelineHandler: PipelineExecutionHandler,
 
             for profile in allProfiles {
                 let isReady = ProfileManager.shared.isProfileReadyToSign(profile)
-                let certInfo = isReady ? "✓ Ready" : (profile.expirationDate < Date() ? "Expired" : "No Key")
-                let profileTitle = "\(profile.name) (\(certInfo), exp: \(formatter.string(from: profile.expirationDate)))"
+                let certInfo = isReady ? "✓ Sẵn sàng" : (profile.expirationDate < Date() ? "Hết hạn" : "Thiếu khóa")
+                let profileTitle = "\(profile.name) (\(certInfo), HSD: \(formatter.string(from: profile.expirationDate)))"
 
                 alert.addAction(UIAlertAction(title: profileTitle, style: .default) { _ in
                     continuation.resume(returning: .profile(profile))
                 })
             }
 
-            alert.addAction(UIAlertAction(title: UIAlertAction.cancel.title, style: .cancel) { _ in
+            alert.addAction(UIAlertAction(title: "Hủy", style: .cancel) { _ in
                 continuation.resume(throwing: OperationError.cancelled)
             })
 
