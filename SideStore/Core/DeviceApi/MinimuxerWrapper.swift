@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import UIKit
 import Network
 import Minimuxer
 import MinimuxerCommon
@@ -58,16 +59,32 @@ var ddiMountPath: String {
 }
 
 private func resolveDiscoveredRemotePairingPort() async -> UInt16? {
-    guard UserDefaults.standard.isAutoRetryRemotePairingPortEnabled else {
+    guard UserDefaults.standard.isAutoRetryRemotePairingPortEnabled,
+          !CellularRefreshManager.shared.isShortcutTwoStageMode else {
         return nil
     }
     let overridePort = UserDefaults.standard.remotePairingPortOverride
     if overridePort > 0 && overridePort <= 65535 {
         return UInt16(overridePort)
     }
+
+    let isAutomated = AutomatedExecutionScope.hasActiveAutomatedSession
+    let isBackground = await MainActor.run { UIApplication.shared.applicationState == .background }
+    if isBackground
+        && !isAutomated
+        && !AppManager.shared.isActivelyManagingAnyApp
+        && !CellularRefreshManager.shared.isActivelyInjectingInBackground
+    {
+        return nil
+    }
+
+    let discoveryTimeout: TimeInterval = isAutomated
+        ? min(AppConstants.Bonjour.defaultDiscoveryTimeout, OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 1.8, minimum: 0.9, reserveAfter: 2.0))
+        : AppConstants.Bonjour.defaultDiscoveryTimeout
+
     if let resolved = await BonjourDiscoveryManager.resolveFirstService(
         ofType: AppConstants.Minimuxer.remotePairingDaemonServiceType,
-        timeout: AppConstants.Bonjour.defaultDiscoveryTimeout,
+        timeout: discoveryTimeout,
         isPreferredCandidate: { res in
             res.interfaces.contains { $0.name == "lo0" || $0.name.hasPrefix("lo") }
         }
@@ -79,36 +96,61 @@ private func resolveDiscoveredRemotePairingPort() async -> UInt16? {
     return nil
 }
 
+private let remotePairingResolveLock = NSLock()
 private var lastRemotePairingPortResolveTime: Date = .distantPast
 private var activeRemotePairingPortResolveTask: Task<UInt16?, Never>?
 
+public func resetRemotePairingPortResolveThrottle() {
+    remotePairingResolveLock.withLock {
+        lastRemotePairingPortResolveTime = .distantPast
+    }
+}
+
 private func resolveDiscoveredRemotePairingPortThrottled() async -> UInt16? {
+    if CellularRefreshManager.shared.isShortcutTwoStageMode {
+        return nil
+    }
     let overridePort = UserDefaults.standard.remotePairingPortOverride
     if overridePort > 0 && overridePort <= 65535 {
         return UInt16(overridePort)
     }
 
-    let now = Date()
-    guard now.timeIntervalSince(lastRemotePairingPortResolveTime) > 5.0 else {
+    let state: (shouldRun: Bool, inFlight: Task<UInt16?, Never>?) = remotePairingResolveLock.withLock {
+        if let inFlight = activeRemotePairingPortResolveTask {
+            return (false, inFlight)
+        }
+        let now = Date()
+        guard now.timeIntervalSince(lastRemotePairingPortResolveTime) > 30.0 else {
+            return (false, nil)
+        }
+        return (true, nil)
+    }
+
+    if let inFlight = state.inFlight {
+        return await inFlight.value
+    }
+    guard state.shouldRun else {
         return nil
     }
 
-    if let inFlight = activeRemotePairingPortResolveTask {
-        return await inFlight.value
-    }
-
     let task = Task<UInt16?, Never> {
-        defer {
+        let discovered = await resolveDiscoveredRemotePairingPort()
+        remotePairingResolveLock.withLock {
             activeRemotePairingPortResolveTask = nil
-            lastRemotePairingPortResolveTime = Date()
+            lastRemotePairingPortResolveTime = (discovered != nil) ? Date() : Date().addingTimeInterval(-27.0)
         }
-        return await resolveDiscoveredRemotePairingPort()
+        return discovered
     }
-    activeRemotePairingPortResolveTask = task
+    remotePairingResolveLock.withLock {
+        activeRemotePairingPortResolveTask = task
+    }
     return await task.value
 }
 
 private func isRetriableRemotePairingError(_ error: Error) -> Bool {
+    if error is CancellationError {
+        return false
+    }
     if let minErr = error as? MinimuxerError {
         switch minErr {
         case .noDevice, .notReachable:
@@ -132,7 +174,12 @@ private func withRemotePairingRetry<T>(_ operation: () async throws -> T) async 
     do {
         return try await operation()
     } catch {
-        guard UserDefaults.standard.isAutoRetryRemotePairingPortEnabled,
+        let hasBudgetForPortRetry = !AutomatedExecutionScope.hasActiveAutomatedSession
+            || OvernightRefreshBudgetClock.shared.hasAtLeast(3.0)
+        guard !Task.isCancelled,
+              hasBudgetForPortRetry,
+              !CellularRefreshManager.shared.isShortcutTwoStageMode,
+              UserDefaults.standard.isAutoRetryRemotePairingPortEnabled,
               minimuxer.gateway.pairingFileType == .rppairing,
               isRetriableRemotePairingError(error) else 
         {
@@ -174,12 +221,13 @@ func bindConnectionConfig() async {
         setOverrideTunnelPeerReachable: { value in Task { @MainActor in config.overrideTunnelPeerReachable = value } },
         getConnectionMode: { config.useLocalVPN ? .localVPN : .remoteServer },
         resolveServicePort: { failed in
-            guard UserDefaults.standard.isAutoRetryRemotePairingPortEnabled else {
+            guard UserDefaults.standard.isAutoRetryRemotePairingPortEnabled,
+                  !CellularRefreshManager.shared.isShortcutTwoStageMode else {
                 return failed
             }
             switch failed.protocolType {
                 case .rppairing:
-                    if let discovered = await resolveDiscoveredRemotePairingPort() {
+                    if let discovered = await resolveDiscoveredRemotePairingPortThrottled() {
                         remotePairingPortCache = discovered
                         minimuxer.set(MinimuxerParams(remotePairingPort: discovered))
                         return ServicePort(protocolType: .rppairing, port: discovered)
@@ -216,6 +264,25 @@ public func ensureMinimuxerReady() async throws {
                 throw error.asOperationError
             }
         }
+    }
+}
+
+public func checkMinimuxerLiveReady() async throws {
+    if CellularRefreshManager.shared.isEnabled && UserDefaults.standard.enableEMPforWireguard {
+        throw OperationError.invalidVPN(
+            reason: "WireGuard VPN không tương thích với chế độ làm mới 4G vì iOS tự tạm dừng hầm WireGuard khi tắt dữ liệu di động."
+        )
+    }
+    resetRemotePairingPortResolveThrottle()
+    try await withRemotePairingRetry {
+        if case .failure(let error) = await minimuxer.core.isReady(withNetworkCheck: false) {
+            throw error.asOperationError
+        }
+        let udid = try await minimuxer.core.fetchUDID().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !udid.isEmpty else {
+            throw OperationError.noConnection(reason: "Không nhận được phản hồi UDID từ thiết bị qua LocalDevVPN.")
+        }
+        Keychain.shared.deviceUDID = udid
     }
 }
 
@@ -357,6 +424,23 @@ func installAppBundle(_ bundleId: String, appName: String) async throws {
     #endif
 }
 
+private func extractUDIDFromActivePairingFile() -> String? {
+    guard let pairingString = PairingFileManager.shared.fetchPairingFile(),
+          let data = pairingString.data(using: .utf8),
+          let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+        return nil
+    }
+    for key in ["UDID", "UniqueDeviceID", "DeviceUDID", "udid"] {
+        if let val = plist[key] as? String {
+            let clean = val.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty {
+                return clean
+            }
+        }
+    }
+    return nil
+}
+
 @discardableResult
 func fetchUDID(forceLive: Bool = false) async throws -> String {
     defer { debugLog("[SideStore] fetchUDID() completed") }
@@ -365,18 +449,66 @@ func fetchUDID(forceLive: Bool = false) async throws -> String {
     return "00008030-001234567890ABCD"
     
     #else
-    if !forceLive, let cachedUDID = Keychain.shared.deviceUDID, !cachedUDID.isEmpty {
-        debugLog("[SideStore] fetchUDID() returning cached UDID from Keychain: \(cachedUDID)")
+    debugLog("[SideStore] fetchUDID() invoked (forceLive: \(forceLive))")
+
+    if forceLive {
+        return try await withRemotePairingRetry {
+            let udid = try await minimuxer.core.fetchUDID()
+            let clean = udid.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else {
+                throw OperationError.unknownUDID(reason: "Minimuxer returned empty UDID.")
+            }
+            Keychain.shared.deviceUDID = clean
+            return clean
+        }
+    }
+
+    let preferInstantCachedUDID = AutomatedExecutionScope.hasActiveAutomatedSession
+        || CellularRefreshManager.shared.isShortcutTwoStageMode
+        || !minimuxer.network.isWifiSatisfied
+
+    if preferInstantCachedUDID {
+        if let pairingUDID = extractUDIDFromActivePairingFile() {
+            Keychain.shared.deviceUDID = pairingUDID
+            debugLog("[SideStore] fetchUDID() resolved instantly from Pairing File: \(pairingUDID)")
+            return pairingUDID
+        }
+        if let cachedUDID = Keychain.shared.deviceUDID?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !cachedUDID.isEmpty {
+            debugLog("[SideStore] fetchUDID() resolved instantly from Keychain Cache: \(cachedUDID)")
+            return cachedUDID
+        }
+    }
+
+    if !preferInstantCachedUDID, let liveUDID = try? await minimuxer.core.fetchUDID() {
+        let clean = liveUDID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty {
+            Keychain.shared.deviceUDID = clean
+            debugLog("[SideStore] fetchUDID() resolved from Priority 1 (Live Minimuxer): \(clean)")
+            return clean
+        }
+    }
+
+    if let pairingUDID = extractUDIDFromActivePairingFile() {
+        Keychain.shared.deviceUDID = pairingUDID
+        debugLog("[SideStore] fetchUDID() resolved from Priority 2 (Pairing File): \(pairingUDID)")
+        return pairingUDID
+    }
+
+    if let cachedUDID = Keychain.shared.deviceUDID?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !cachedUDID.isEmpty {
+        debugLog("[SideStore] fetchUDID() resolved from Priority 3 (Keychain Cache): \(cachedUDID)")
         return cachedUDID
     }
-    debugLog("[SideStore] fetchUDID() invoked (forceLive: \(forceLive))")
+
     return try await withRemotePairingRetry {
         let udid = try await minimuxer.core.fetchUDID()
-        guard !udid.isEmpty else {
+        let clean = udid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else {
             throw OperationError.unknownUDID(reason: "Minimuxer returned empty UDID.")
         }
-        Keychain.shared.deviceUDID = udid
-        return udid
+        Keychain.shared.deviceUDID = clean
+        return clean
     }
     #endif
 }
