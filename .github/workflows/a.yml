@@ -3,7 +3,7 @@ name:  Sidestore 2 😂
 
 on:
   push:
-    branches: [develop, LiveContainerSupport]
+    branches: [develop]
     paths-ignore:
       - '**.md'
       - 'LICENSE'
