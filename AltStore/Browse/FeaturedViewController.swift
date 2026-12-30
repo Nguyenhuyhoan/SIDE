@@ -1044,6 +1044,31 @@ private final class FeaturedSmartRepoStoreManager {
         )
     ]
 
+    static let pinnedTopApps: [FeaturedAppItem] = [
+        FeaturedAppItem(
+            uniqueKey: "pinned|com.lara.f2|2.0|https://ipaa.pages.dev/lara.ipa",
+            name: "Lara F2",
+            bundleIdentifier: "com.lara.f2",
+            developerName: "Lara Team",
+            version: "2.0",
+            versionDateString: "2025-05-01",
+            downloadURL: URL(string: "https://ipaa.pages.dev/lara.ipa")!,
+            iconURL: nil,
+            sizeBytes: 0,
+            subtitle: "Bản IPA tối ưu sẵn • Tải trực tiếp tốc độ cao",
+            localizedDescription: """
+            Lara F2 — Phiên bản IPA được đóng gói tối ưu, hỗ trợ tải trực tiếp tốc độ cao và ký cài đặt ngay trên iOS.
+
+            • Tương thích tốt khi ký và cài đặt qua SideStore / AltStore.
+            • Hướng dẫn nhanh: Bấm “TẢI VỀ IPA” để tải file về máy, sau đó bấm “KÝ APP” để tiến hành cài đặt.
+            • Lưu ý: Giữ kết nối mạng ổn định trong quá trình tải và ký ứng dụng để tránh lỗi gián đoạn.
+            """,
+            sourceName: "Đề Xuất Nổi Bật",
+            sourceURLString: "https://ipaa.pages.dev/lara.ipa",
+            tintHex: "#007AFF"
+        )
+    ]
+
     private static let instantBootstrapApps: [FeaturedAppItem] = [
         FeaturedAppItem(
             uniqueKey: "seed|com.rileytestut.Delta|1.6",
@@ -3824,6 +3849,15 @@ private extension FeaturedViewController
         return result
     }
 
+    func withPinnedTopApps(_ apps: [FeaturedAppItem]) -> [FeaturedAppItem]
+    {
+        let pinned = FeaturedSmartRepoStoreManager.pinnedTopApps
+        guard !pinned.isEmpty else { return apps }
+        let pinnedURLs = Set(pinned.map { $0.downloadURL.absoluteString.lowercased() })
+        let remaining = apps.filter { !pinnedURLs.contains($0.downloadURL.absoluteString.lowercased()) }
+        return pinned + remaining
+    }
+
     func loadAppsForCurrentFilter(forceRefresh: Bool)
     {
         backgroundSyncTask?.cancel()
@@ -3832,10 +3866,8 @@ private extension FeaturedViewController
         switch currentFilter {
         case .allEnabled:
             let instantApps = FeaturedSmartRepoStoreManager.shared.instantCachedAppsForEnabledSources()
-            if !instantApps.isEmpty {
-                self.allLoadedHubApps = self.shuffledForLaunch(instantApps)
-                self.applySearchAndPagination(immediate: true)
-            }
+            self.allLoadedHubApps = self.withPinnedTopApps(self.shuffledForLaunch(instantApps))
+            self.applySearchAndPagination(immediate: true)
 
             let enabledSources = FeaturedSmartRepoStoreManager.shared.sources.filter { $0.isEnabledInAllTab }
             guard !enabledSources.isEmpty else {
@@ -3861,7 +3893,7 @@ private extension FeaturedViewController
                     if Task.isCancelled { return }
                     let preloadedApps = FeaturedSmartRepoStoreManager.shared.instantCachedAppsForEnabledSources()
                     if !preloadedApps.isEmpty {
-                        self.allLoadedHubApps = self.shuffledForLaunch(preloadedApps)
+                        self.allLoadedHubApps = self.withPinnedTopApps(self.shuffledForLaunch(preloadedApps))
                         self.applySearchAndPagination(immediate: false)
                     }
                 }
@@ -3936,7 +3968,7 @@ private extension FeaturedViewController
                                 }
                             }
                             if !combined.isEmpty {
-                                self.allLoadedHubApps = self.shuffledForLaunch(combined)
+                                self.allLoadedHubApps = self.withPinnedTopApps(self.shuffledForLaunch(combined))
                                 self.applySearchAndPagination(immediate: false)
                             }
                         }
@@ -3954,7 +3986,7 @@ private extension FeaturedViewController
                     }
                 }
                 if !finalCombined.isEmpty {
-                    self.allLoadedHubApps = self.shuffledForLaunch(finalCombined)
+                    self.allLoadedHubApps = self.withPinnedTopApps(self.shuffledForLaunch(finalCombined))
                 }
 
                 self.isFetchingSources = false
