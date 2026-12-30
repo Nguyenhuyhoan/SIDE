@@ -132,7 +132,7 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
                 self.requiresPostAuthFlow = true
                 return (account, session)
             } catch {
-                if self.isCancelled || error is CancellationError { throw OperationError.cancelled }
+                if self.isCancelled || error is CancellationError || await handler.isSignInCancelled() { throw OperationError.cancelled }
                 self.debugLog("[SignInOperation] authenticationLoop: Attempt failed with error: \(error)")
                 await handler.handleSignInResult(.failure(error))
             }
@@ -176,7 +176,8 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
                 },
                 log: { [weak self] msg in self?.debugLog(msg) }
             ) { attempt in
-                if self.isCancelled { throw CancellationError() }
+                try await self.checkSignInCancelled()
+                await self.signInHandler.showSignInAttempt(attempt.number)
                 let (anisetteData, identity) = try await Self.fetchForSignIn(attempt)
                 do {
                     let result = try await self.authenticate(appleID: appleID, password: password, anisetteData: anisetteData)
@@ -189,7 +190,7 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
         } catch {
             guard UserDefaults.standard.useOnDeviceAnisette,
                   SignInFailure.classify(error) != .stop else { throw error }
-            if self.isCancelled { throw CancellationError() }
+            try await self.checkSignInCancelled()
 
             self.debugLog("[SignInOperation] No server signed in. Trying On-Device Anisette once...")
             do {
@@ -200,6 +201,11 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
                 throw SignInFailure.classify(onDeviceError) == .stop ? onDeviceError : error
             }
         }
+    }
+
+    private func checkSignInCancelled() async throws {
+        let cancelled = await self.signInHandler.isSignInCancelled()
+        if self.isCancelled || cancelled { throw CancellationError() }
     }
 
     private func authenticate(appleID: String, password: String, anisetteData: ALTAnisetteData) async throws -> (ALTAccount, ALTAppleAPISession) {
@@ -403,12 +409,17 @@ private struct SignInIdentityRecord: Sendable {
 
 private extension SignInOperation {
     static let preferredSignInServers = [
-        "https://ani.sidestore.io",
+     
         "https://new.ani.sidestore.io",
         "https://mac-ani.jkcoxson.com",
+        "https://ani.jkcoxson.com",
+        "https://ani2.stikstore.app",
+        "https://ani.zeejb.com",
         "https://ani.sidestore.app",
         "https://ani.sidestore.zip",
-        "https://ani.846969.xyz"
+        "https://ani.846969.xyz",
+        "https://ani.sidestore.io"
+
     ]
 
     static func customSignInClient() async -> SignInClient? {
