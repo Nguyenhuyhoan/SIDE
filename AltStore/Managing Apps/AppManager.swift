@@ -50,20 +50,19 @@ final class AppManager: ObservableObject, @unchecked Sendable
     private let progressLock = NSLock()
     
     private init() {
-        /// Every time refreshProgress is changed, update all InstalledApps in memory
+        /// Every time refreshProgress keys change, update all InstalledApps in memory
         /// so that app.isRefreshing == refreshProgress.keys.contains(app.bundleID)
-        ///
         self.$refreshProgress
+            .map { Set($0.keys) }
+            .removeDuplicates()
             .receive(on: RunLoop.main)
-            .map(\.keys)
-            .flatMap { (bundleIDs) in
-                DatabaseManager.shared.viewContext.registeredObjects.publisher
-                    .compactMap { $0 as? InstalledApp }
-                    .map { ($0, bundleIDs.contains($0.bundleIdentifier)) }
-            }
-            .sink { (installedApp, isRefreshing) in
-                if installedApp.isRefreshing != isRefreshing {
-                    installedApp.isRefreshing = isRefreshing
+            .sink { bundleIDs in
+                for obj in DatabaseManager.shared.viewContext.registeredObjects {
+                    guard let installedApp = obj as? InstalledApp else { continue }
+                    let isRefreshing = bundleIDs.contains(installedApp.bundleIdentifier)
+                    if installedApp.isRefreshing != isRefreshing {
+                        installedApp.isRefreshing = isRefreshing
+                    }
                 }
             }
             .store(in: &self.cancellables)
@@ -162,7 +161,7 @@ final class AppManager: ObservableObject, @unchecked Sendable
     
     func clearAppCache(completion: @escaping (Result<Void, Error>) -> Void)
     {
-        Task.detached {
+        Task.detached(priority: .utility) {
             do {
                 let dbBackgroundContext = DatabaseManager.shared.persistentContainer.newBackgroundContext()
                 let context = StandaloneOperationContext(steps: .clearAppCache, dbBackgroundContext: dbBackgroundContext)
@@ -254,7 +253,7 @@ final class AppManager: ObservableObject, @unchecked Sendable
     {
         let context = StandaloneOperationContext(steps: [], dbBackgroundContext: managedObjectContext)
         let fetchSourceOperation = try FetchSourceOperation(sourceURL: sourceURL, context: context)
-        Task.detached {
+        Task.detached(priority: .utility) {
             do {
                 let source = try await fetchSourceOperation.execute()
                 completionHandler(.success(source))
@@ -552,7 +551,17 @@ final class AppManager: ObservableObject, @unchecked Sendable
                  dbContext: NSManagedObjectContext? = nil,
                  group: RefreshGroup? = nil) -> RefreshGroup
     {
-        debugLog("[AppManager] refresh() called for apps: \(installedApps.map { $0.bundleIdentifier })")
+        // Sắp xếp để ứng dụng chính (SideStore) luôn được làm mới cuối cùng
+        let sortedApps = installedApps.sorted { app1, app2 in
+            let isApp1Self = (app1.bundleIdentifier == StoreApp.altstoreAppID) || (app1.bundleIdentifier == Bundle.main.bundleIdentifier)
+            let isApp2Self = (app2.bundleIdentifier == StoreApp.altstoreAppID) || (app2.bundleIdentifier == Bundle.main.bundleIdentifier)
+            if isApp1Self != isApp2Self {
+                return !isApp1Self
+            }
+            return false
+        }
+
+        debugLog("[AppManager] refresh() called for sorted apps: \(sortedApps.map { $0.bundleIdentifier })")
         let pipelineHandler = self.makePipelineHandler(presentingViewController: presentingViewController)
         
         let actualGroup: RefreshGroup
@@ -563,12 +572,12 @@ final class AppManager: ObservableObject, @unchecked Sendable
             actualGroup = RefreshGroup(dbContext: context)
         }
         
-        actualGroup.activeTask = Task.detached {
+        actualGroup.activeTask = Task.detached(priority: .utility) {
             do {
-                try await self.pipelineRunner.perform(installedApps.map { .refresh($0) }, handler: pipelineHandler, group: actualGroup)
+                try await self.pipelineRunner.perform(sortedApps.map { .refresh($0) }, handler: pipelineHandler, group: actualGroup)
             } catch {
                 actualGroup.error = error
-                let results = Dictionary(uniqueKeysWithValues: installedApps.map { ($0.bundleIdentifier, Result<InstalledApp, Error>.failure(error)) })
+                let results = Dictionary(uniqueKeysWithValues: sortedApps.map { ($0.bundleIdentifier, Result<InstalledApp, Error>.failure(error)) })
                 actualGroup.completionHandler?(results)
             }
         }
@@ -654,7 +663,13 @@ final class AppManager: ObservableObject, @unchecked Sendable
     
     func enableJIT(for installedApp: InstalledApp, completionHandler: @escaping (Result<Void, Error>) -> Void)
     {
-        Task.detached {
+        var fetchedName: String = ""
+        installedApp.managedObjectContext?.performAndWait {
+            fetchedName = installedApp.name
+        }
+        let appName = fetchedName.isEmpty ? installedApp.name : fetchedName
+
+        Task.detached(priority: .utility) {
             debugLog("[AppManager] enableJIT() called for app: \(installedApp.bundleIdentifier)")
             let dbBackgroundContext = DatabaseManager.shared.persistentContainer.newBackgroundContext()
             let context = StandaloneOperationContext(steps: .enableJIT, dbBackgroundContext: dbBackgroundContext)
@@ -664,11 +679,6 @@ final class AppManager: ObservableObject, @unchecked Sendable
                     _ = try await enableJITOperation.execute()
                     completionHandler(.success(()))
                 } catch {
-                    var appName: String = ""
-                    installedApp.managedObjectContext?.performAndWait {
-                        appName = installedApp.name
-                    }
-                    if appName.isEmpty { appName = installedApp.name }
                     let localizedTitle = String(format: NSLocalizedString("Failed to Enable JIT for %@", comment: ""), appName)
                     let mappedError = (error as NSError).withLocalizedTitle(localizedTitle)
                     self.log(error, operation: .enableJIT, app: installedApp)
@@ -685,10 +695,19 @@ final class AppManager: ObservableObject, @unchecked Sendable
                            presentsNotifications: Bool = false,
                            completionHandler: @escaping (Result<[String: Result<InstalledApp, Error>], Error>) -> Void) throws -> BackgroundRefreshAppsOperation
     {
+        let sortedApps = installedApps.sorted { app1, app2 in
+            let isApp1Self = (app1.bundleIdentifier == StoreApp.altstoreAppID) || (app1.bundleIdentifier == Bundle.main.bundleIdentifier)
+            let isApp2Self = (app2.bundleIdentifier == StoreApp.altstoreAppID) || (app2.bundleIdentifier == Bundle.main.bundleIdentifier)
+            if isApp1Self != isApp2Self {
+                return !isApp1Self
+            }
+            return false
+        }
+
         let dbBackgroundContext = DatabaseManager.shared.persistentContainer.newBackgroundContext()
         let context = StandaloneOperationContext(steps: .backgroundRefreshApps, dbBackgroundContext: dbBackgroundContext)
-        let backgroundRefreshAppsOperation = try BackgroundRefreshAppsOperation(installedApps: installedApps, context: context)
-        Task.detached {
+        let backgroundRefreshAppsOperation = try BackgroundRefreshAppsOperation(installedApps: sortedApps, context: context)
+        Task.detached(priority: .utility) {
             do {
                 backgroundRefreshAppsOperation.presentsFinishedNotification = presentsNotifications
                 
@@ -773,8 +792,9 @@ extension AppManager: PipelineProgress, PipelineExecutionContext, PipelineErrorL
     
     func isActivelyManagingApp(withBundleID bundleID: String) -> Bool
     {
-        let isActivelyManaging = self.installationProgress.keys.contains(bundleID) || self.refreshProgress.keys.contains(bundleID)
-        return isActivelyManaging
+        return self.progressLock.withLock {
+            self.installationProgress.keys.contains(bundleID) || self.refreshProgress.keys.contains(bundleID)
+        }
     }
     
     var isActivelyManagingAnyApp: Bool
