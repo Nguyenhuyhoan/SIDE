@@ -7,6 +7,8 @@
 //
 
 import Foundation
+import Security
+import CoreData
 import SideSign
 import CodeSignKit
 
@@ -31,11 +33,63 @@ public final class CertificateManager: @unchecked Sendable {
     
     private let serialsKey = "importedCertificateSerials"
     private let metadataPrefix = "certMetadata_"
-    
-    public private(set) var activeCertificate: ActiveSigningCertificate?
+    private static let overnightCertService = "com.sidestore.cert.overnight.v1"
+    private let activeCertLock = NSLock()
+    private var _activeCertificate: ActiveSigningCertificate?
+
+    public var activeCertificate: ActiveSigningCertificate? {
+        get { activeCertLock.withLock { _activeCertificate } }
+        set { activeCertLock.withLock { _activeCertificate = newValue } }
+    }
     
     private init() {
         _ = try? loadActiveCertificate()
+    }
+
+    private static func saveOvernightData(_ data: Data?, account: String) {
+        let baseQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.overnightCertService,
+            kSecAttrAccount as String: account
+        ]
+        guard let data, !data.isEmpty else {
+            SecItemDelete(baseQuery as CFDictionary)
+            return
+        }
+        let attrs: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(baseQuery as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
+            var addQuery = baseQuery
+            addQuery[kSecValueData as String] = data
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(addQuery as CFDictionary, nil)
+        }
+    }
+
+    private static func loadOvernightData(account: String) -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.overnightCertService,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data,
+              !data.isEmpty else {
+            return nil
+        }
+        return data
+    }
+
+    public func backupActiveCertificateForOvernight(_ active: ActiveSigningCertificate) {
+        Self.saveOvernightData(active.p12Data, account: "active_p12")
+        Self.saveOvernightData(active.password?.data(using: .utf8), account: "active_pwd")
+        Self.saveOvernightData(active.p12Data, account: "serial_\(active.serialNumber.lowercased())")
     }
     
     public static func parse(_ data: Data, password: String?) throws -> ALTCertificate {
@@ -59,16 +113,22 @@ public final class CertificateManager: @unchecked Sendable {
     /// Loads active signing certificate from Keychain into memory.
     @discardableResult
     public func loadActiveCertificate() throws -> ActiveSigningCertificate? {
-        guard let data = Keychain.shared.signingCertificate else {
+        let primaryData = Keychain.shared.signingCertificate
+        let data = primaryData ?? Self.loadOvernightData(account: "active_p12")
+        guard let data else {
             debugLog("[CertificateManager] loadActiveCertificate: No signingCertificate data found in Keychain.")
             self.activeCertificate = nil
             return nil
         }
-        let password = Keychain.shared.signingCertificatePassword
+        let overnightPwd = Self.loadOvernightData(account: "active_pwd").flatMap { String(data: $0, encoding: .utf8) }
+        let password = Keychain.shared.signingCertificatePassword ?? overnightPwd
         do {
             let cert = try Self.parse(data, password: password)
             let active = ActiveSigningCertificate(certificate: cert, p12Data: data, password: password)
             self.activeCertificate = active
+            if primaryData != nil {
+                self.backupActiveCertificateForOvernight(active)
+            }
             debugLog("[CertificateManager] loadActiveCertificate: Successfully loaded certificate (serial: \(cert.serialNumber)).")
             return active
         } catch {
@@ -97,6 +157,7 @@ public final class CertificateManager: @unchecked Sendable {
                 saveCertificate(cert)
                 let active = ActiveSigningCertificate(certificate: cert, p12Data: p12Data, password: password)
                 self.activeCertificate = active
+                self.backupActiveCertificateForOvernight(active)
                 debugLog("[CertificateManager] setActiveCertificate: Successfully stored certificate (serial: \(cert.serialNumber)).")
             } catch {
                 debugLog("[CertificateManager] setActiveCertificate failed to export/encrypt certificate: \(error)")
@@ -104,6 +165,8 @@ public final class CertificateManager: @unchecked Sendable {
             }
         } else {
             self.activeCertificate = nil
+            Self.saveOvernightData(nil, account: "active_p12")
+            Self.saveOvernightData(nil, account: "active_pwd")
             Keychain.shared.clearCertificates()
             debugLog("[CertificateManager] setActiveCertificate: Cleared active certificate in Keychain.")
         }
@@ -113,6 +176,8 @@ public final class CertificateManager: @unchecked Sendable {
     public func clearActiveCertificate() {
         debugLog("[CertificateManager] clearActiveCertificate: Clearing active certificate.")
         self.activeCertificate = nil
+        Self.saveOvernightData(nil, account: "active_p12")
+        Self.saveOvernightData(nil, account: "active_pwd")
         Keychain.shared.clearCertificates()
     }
     
@@ -135,6 +200,7 @@ public final class CertificateManager: @unchecked Sendable {
             let p12Data = try Self.convert(cert, password: password)
             debugLog("[CertificateManager] p12Data generated, size: \(p12Data.count)")
             Keychain.shared[certificateSerial: cert.serialNumber] = p12Data
+            Self.saveOvernightData(p12Data, account: "serial_\(cert.serialNumber.lowercased())")
             debugLog("[CertificateManager] Successfully saved p12 to keychain")
         } catch {
             debugLog("[CertificateManager] Failed to export/save p12 to keychain: \(error)")
@@ -183,10 +249,12 @@ public final class CertificateManager: @unchecked Sendable {
     }
     
     public func getLocalCertificate(serialNumber: String) -> ALTCertificate? {
-        if let active = self.activeCertificate, active.serialNumber == serialNumber {
+        if let active = self.activeCertificate, Self.serialsMatch(active.serialNumber, serialNumber) {
             return active.certificate
         }
-        if let data = Keychain.shared[certificateSerial: serialNumber] {
+        let rawData = Keychain.shared[certificateSerial: serialNumber]
+            ?? Self.loadOvernightData(account: "serial_\(serialNumber.lowercased())")
+        if let data = rawData {
             if data.isPKCS12 {
                 let savedPassword = getPassword(for: serialNumber)
                 if var cert = try? Self.parse(data, password: savedPassword) {
@@ -250,6 +318,7 @@ public final class CertificateManager: @unchecked Sendable {
         if self.activeCertificate?.serialNumber == serialNumber {
             clearActiveCertificate()
         }
+        Self.saveOvernightData(nil, account: "serial_\(serialNumber.lowercased())")
         Keychain.shared[certificateSerial: serialNumber] = nil
         setCertificateMetadata(nil, for: serialNumber)
         var serials = getImportedCertificateSerials()
@@ -301,7 +370,7 @@ public final class CertificateManager: @unchecked Sendable {
                 }
             }
 
-            if serialNumber.isEmpty || signableCert?.serialNumber.lowercased() == serialNumber.lowercased() {
+            if signableCert != nil || serialNumber.isEmpty {
                 debugLog("[CertificateManager] getSignableCertificate: Returning certificate (serial: '\(signableCert?.serialNumber ?? "nil")', targetSerial: '\(serialNumber)').")
                 return signableCert
             }
@@ -371,32 +440,168 @@ public final class CertificateManager: @unchecked Sendable {
         }
     }
 
-    public func getSigningCertificate(for app: InstalledAppProtocol) -> ALTX509Certificate? {
-        let bundleID = app.bundleIdentifier
-        let isSelf = app.resignedBundleIdentifier.isAltStoreAppID || app.bundleIdentifier.isAltStoreAppID
+    private static func normalizedSerial(_ raw: String?) -> String {
+        guard let raw else { return "" }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let stripped = String(trimmed.drop(while: { $0 == "0" }))
+        return stripped.isEmpty && !trimmed.isEmpty ? "0" : stripped
+    }
 
-        verboseLog("[CertificateManager] getSigningCertificate started for app: \(app.name), isSelf: \(isSelf), bundleID: \(bundleID)")
+    private static func serialsMatch(_ lhs: String?, _ rhs: String?) -> Bool {
+        let a = normalizedSerial(lhs)
+        let b = normalizedSerial(rhs)
+        return !a.isEmpty && a == b
+    }
 
-        // STEP 1: Mach-O Binary Check (Only for SideStore itself)
-        if isSelf {
-            return self.getSigningCertificate(at: Bundle.Info.activeBundleURL)
+    public func persistUnlockedSigningCertificateCache(_ x509: ALTX509Certificate, to certURL: URL) {
+        guard let derData = x509.data, !derData.isEmpty else { return }
+        let fm = FileManager.default
+        let parentDir = certURL.deletingLastPathComponent()
+        if !fm.fileExists(atPath: parentDir.path) {
+            try? fm.createDirectory(
+                at: parentDir,
+                withIntermediateDirectories: true,
+                attributes: [.protectionKey: FileProtectionType.none]
+            )
+        } else {
+            try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: parentDir.path)
         }
+        do {
+            try derData.write(to: certURL, options: [.atomic, .noFileProtection])
+        } catch {
+            try? fm.removeItem(at: certURL)
+            try? derData.write(to: certURL, options: [.noFileProtection])
+        }
+        try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: certURL.path)
+    }
 
-        // STEP 2: App Group Cached Certificate Check (For third-party apps)
-        let certURL = app.signingCertificateURL
-        verboseLog("[CertificateManager] Step 2 (App Group Cached Cert): Checking \(certURL.path)...")
+    public func resolveSigningCertificate(
+        appName: String,
+        bundleID: String,
+        isSelf: Bool,
+        certURL: URL,
+        recordedSerial: String?,
+        portalCertificates: [ALTCertificate] = [],
+        fallbackX509: ALTX509Certificate? = nil
+    ) -> ALTX509Certificate? {
+        verboseLog("[CertificateManager] resolveSigningCertificate started for app: \(appName), isSelf: \(isSelf), bundleID: \(bundleID), recordedSerial: \(recordedSerial ?? "nil")")
 
-        if FileManager.default.fileExists(atPath: certURL.path) {
-            if let derData = try? Data(contentsOf: certURL), let cert = ALTX509Certificate(data: derData) {
-                debugLog("[CertificateManager] getSigningCertificate: Loaded cached signing certificate from App Group \(certURL.path) (serial: \(cert.serialNumber))")
-                return cert
-            } else {
-                verboseLog("[CertificateManager] Step 2 (App Group Cached Cert): File exists at \(certURL.path) but failed to parse.")
+        if isSelf {
+            if let machOCert = self.getSigningCertificate(at: Bundle.Info.activeBundleURL) {
+                return machOCert
+            }
+            if let embedded = self.loadEmbeddedCertificate(for: recordedSerial ?? "", fallbackPassword: nil)?.x509 {
+                return embedded
             }
         }
-        verboseLog("[CertificateManager] Step 2 (App Group Cached Cert): No cached certificate found in App Group at \(certURL.path).")
 
+        let fm = FileManager.default
+        if fm.fileExists(atPath: certURL.path) {
+            try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: certURL.path)
+            do {
+                let derData = try Data(contentsOf: certURL)
+                if let cert = ALTX509Certificate(data: derData) {
+                    debugLog("[CertificateManager] Loaded cached signing certificate from App Group \(certURL.path) (serial: \(cert.serialNumber))")
+                    return cert
+                }
+            } catch {
+                debugLog("[CertificateManager] Could not read cached cert at \(certURL.lastPathComponent) while locked/background (\(error.localizedDescription)). Falling back to RAM/Keychain/Portal...")
+            }
+        }
+
+        if self.activeCertificate == nil {
+            _ = try? self.loadActiveCertificate()
+        }
+
+        let cleanSerial = recordedSerial?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cleanSerial.isEmpty {
+            if let active = self.activeCertificate,
+               Self.serialsMatch(active.serialNumber, cleanSerial) {
+                let x509 = active.certificate.x509
+                self.persistUnlockedSigningCertificateCache(x509, to: certURL)
+                debugLog("[CertificateManager] Recovered signing certificate for '\(appName)' from activeCertificate (serial: \(x509.serialNumber)) and healed App Group cache.")
+                return x509
+            }
+
+            if let exactLocal = self.getLocalX509Certificate(serialNumber: cleanSerial) {
+                self.persistUnlockedSigningCertificateCache(exactLocal, to: certURL)
+                debugLog("[CertificateManager] Recovered signing certificate for '\(appName)' from Keychain by exact serial (\(exactLocal.serialNumber)) and healed App Group cache.")
+                return exactLocal
+            }
+
+            if let caseMatchedLocal = self.getAllLocalX509Certificates().first(where: { Self.serialsMatch($0.serialNumber, cleanSerial) }) {
+                self.persistUnlockedSigningCertificateCache(caseMatchedLocal, to: certURL)
+                debugLog("[CertificateManager] Recovered signing certificate for '\(appName)' from Keychain local pool (\(caseMatchedLocal.serialNumber)) and healed App Group cache.")
+                return caseMatchedLocal
+            }
+
+            if let portalMatch = portalCertificates.first(where: { Self.serialsMatch($0.serialNumber, cleanSerial) }) {
+                let x509 = portalMatch.x509
+                self.persistUnlockedSigningCertificateCache(x509, to: certURL)
+                debugLog("[CertificateManager] Recovered signing certificate for '\(appName)' from Apple Developer Portal (\(x509.serialNumber)) and healed App Group cache.")
+                return x509
+            }
+
+            if let fallbackX509, Self.serialsMatch(fallbackX509.serialNumber, cleanSerial) {
+                self.persistUnlockedSigningCertificateCache(fallbackX509, to: certURL)
+                debugLog("[CertificateManager] Recovered signing certificate for '\(appName)' from context target certificate (\(fallbackX509.serialNumber)) and healed App Group cache.")
+                return fallbackX509
+            }
+
+            if let embedded = self.loadEmbeddedCertificate(for: cleanSerial, fallbackPassword: nil)?.x509,
+               Self.serialsMatch(embedded.serialNumber, cleanSerial) {
+                self.persistUnlockedSigningCertificateCache(embedded, to: certURL)
+                return embedded
+            }
+        } else {
+            let candidate = fallbackX509
+                ?? self.activeCertificate?.certificate.x509
+                ?? self.getAllLocalX509Certificates().first
+                ?? (portalCertificates.count == 1 ? portalCertificates.first?.x509 : nil)
+
+            if let candidate {
+                self.persistUnlockedSigningCertificateCache(candidate, to: certURL)
+                debugLog("[CertificateManager] Recovered signing certificate for '\(appName)' (missing DB serial) using active/portal certificate (\(candidate.serialNumber)) and healed App Group cache.")
+                return candidate
+            }
+        }
+
+        verboseLog("[CertificateManager] Could not locate signing certificate for '\(appName)' (\(bundleID)) across App Group, Keychain, or Portal.")
         return nil
+    }
+
+    public func getSigningCertificate(for app: InstalledAppProtocol) -> ALTX509Certificate? {
+        if let managedApp = app as? InstalledApp, let ctx = managedApp.managedObjectContext {
+            var snapshot: (name: String, bundleID: String, isSelf: Bool, certURL: URL, serial: String?)!
+            ctx.performAndWait {
+                let bID = managedApp.bundleIdentifier
+                let selfFlag = managedApp.resignedBundleIdentifier.isAltStoreAppID || bID.isAltStoreAppID
+                snapshot = (
+                    name: managedApp.name,
+                    bundleID: bID,
+                    isSelf: selfFlag,
+                    certURL: managedApp.signingCertificateURL,
+                    serial: managedApp.certificateSerialNumber
+                )
+            }
+            return self.resolveSigningCertificate(
+                appName: snapshot.name,
+                bundleID: snapshot.bundleID,
+                isSelf: snapshot.isSelf,
+                certURL: snapshot.certURL,
+                recordedSerial: snapshot.serial
+            )
+        }
+
+        let bundleID = app.bundleIdentifier
+        let isSelf = app.resignedBundleIdentifier.isAltStoreAppID || bundleID.isAltStoreAppID
+        return self.resolveSigningCertificate(
+            appName: app.name,
+            bundleID: bundleID,
+            isSelf: isSelf,
+            certURL: app.signingCertificateURL,
+            recordedSerial: nil
+        )
     }
 
     public func isCertificateLocallyCached(serialNumber: String) -> Bool {
