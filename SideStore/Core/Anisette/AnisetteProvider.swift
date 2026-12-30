@@ -623,6 +623,10 @@ private actor RollingBackupScout {
                               (json["client_info"] != nil || json["user_agent"] != nil || json["X-Apple-I-MD"] != nil) else {
                             return nil
                         }
+                        if let rawInfo = json["client_info"] as? String,
+                           SignInClient(clientInfo: rawInfo, userAgent: "").usesAndroidADI {
+                            return nil
+                        }
                         return trimmed
                     } catch {
                         return nil
@@ -1178,7 +1182,7 @@ enum AnisetteProvider {
         if let wrapped = error as? AnisetteFailoverExhaustedError {
             return isAppleAnisetteRejectionError(wrapped.underlyingError)
         }
-        let rejectedCodes: Set<Int> = [-22410, 22410, -22411, 22411, -36607, 36607, -29004, 29004, -45061]
+        let rejectedCodes: Set<Int> = [-22410, 22410, -22411, 22411, -36607, 36607, -29004, 29004, -45061, -80045, 80045, -80046, 80046, -23782, 23782]
         var stack: [NSError] = [error as NSError]
         var visited = Set<ObjectIdentifier>()
         while let current = stack.popLast() {
@@ -1199,6 +1203,9 @@ enum AnisetteProvider {
             || combined.contains("-22411")
             || combined.contains("-36607")
             || combined.contains("-29004")
+            || combined.contains("-80045")
+            || combined.contains("-80046")
+            || combined.contains("-23782")
             || (combined.contains("22410") && combined.contains("could not be completed"))
             || isAdiProvisionError(error) {
             return true
@@ -1294,7 +1301,27 @@ enum AnisetteProvider {
 
     private static func getRankedInAppCandidates(excluding excludedURLs: Set<String>) async -> [String] {
         let excludedNorm = Set(excludedURLs.map { AnisetteServersManager.normalizeServerURLString($0) }.filter { !$0.isEmpty })
-        let rankedAll = await AnisetteServersManager.shared.getRankedCandidateURLsForHedgedStream()
+        var rankedAll = await AnisetteServersManager.shared.getRankedCandidateURLsForHedgedStream()
+        let configured = UserDefaults.standard.menuAnisetteURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if rankedAll.isEmpty {
+            let fallbackServers = [
+                "https://new.ani.sidestore.io",
+                "https://mac-ani.jkcoxson.com",
+                "https://ani.jkcoxson.com",
+                "https://ani2.stikstore.app",
+                "https://ani.zeejb.com",
+                "https://ani.sidestore.app",
+                "https://ani.sidestore.zip",
+                "https://ani.846969.xyz",
+                "https://ani.sidestore.io"
+            ]
+            rankedAll = (configured.isEmpty ? [] : [configured]) + fallbackServers
+        } else if !configured.isEmpty {
+            let configuredNorm = AnisetteServersManager.normalizeServerURLString(configured)
+            if !rankedAll.contains(where: { AnisetteServersManager.normalizeServerURLString($0) == configuredNorm }) {
+                rankedAll.insert(configured, at: 0)
+            }
+        }
 
         var healthyFiltered: [String] = []
         var quarantinedFallback: [String] = []
@@ -2015,16 +2042,25 @@ enum AnisetteProvider {
                     let cInfo = (json["client_info"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                     let uAgent = (json["user_agent"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let cInfo, !cInfo.isEmpty {
-                        let meta = CachedV3ServerClientMeta(
+                        let normalizedClient = SignInClient(
                             clientInfo: cInfo,
                             userAgent: uAgent ?? AppConstants.Anisette.defaultUserAgent
+                        )
+                        if normalizedClient.usesAndroidADI {
+                            debugLog("[AnisetteProvider] Skipping Android ADI server '\(trimmed)' (\(normalizedClient.clientInfo))")
+                            AnisetteConfigManager.shared.markServerAppleCooldown(trimmed, durationSeconds: 3600)
+                            return nil
+                        }
+                        let meta = CachedV3ServerClientMeta(
+                            clientInfo: normalizedClient.clientInfo,
+                            userAgent: normalizedClient.userAgent.isEmpty ? AppConstants.Anisette.defaultUserAgent : normalizedClient.userAgent
                         )
                         AnisetteConfigManager.shared.saveCachedV3ClientMeta(meta, forServerURL: trimmed)
                         detectedClientMeta = meta
                         break
                     } else if uAgent != nil {
                         let meta = CachedV3ServerClientMeta(
-                            clientInfo: AppConstants.Anisette.defaultClientInfo,
+                            clientInfo: SignInClient.normalize(AppConstants.Anisette.defaultClientInfo),
                             userAgent: uAgent!
                         )
                         AnisetteConfigManager.shared.saveCachedV3ClientMeta(meta, forServerURL: trimmed)
@@ -2245,10 +2281,19 @@ enum AnisetteProvider {
             if (200...299).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                (json["client_info"] != nil || json["user_agent"] != nil || json["X-Apple-I-MD"] != nil) {
-                let cInfo = (json["client_info"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? AppConstants.Anisette.defaultClientInfo
-                let uAgent = (json["user_agent"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? AppConstants.Anisette.defaultUserAgent
+                let rawClientInfo = (json["client_info"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? AppConstants.Anisette.defaultClientInfo
+                let rawUserAgent = (json["user_agent"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? AppConstants.Anisette.defaultUserAgent
+                let normalizedClient = SignInClient(clientInfo: rawClientInfo, userAgent: rawUserAgent)
+                if normalizedClient.usesAndroidADI {
+                    debugLog("[AnisetteProvider] Probe rejected Android ADI server '\(trimmed)' (\(normalizedClient.clientInfo))")
+                    AnisetteConfigManager.shared.markServerAppleCooldown(trimmed, durationSeconds: 3600)
+                    return ProbedCandidate(urlString: trimmed, tier: 3, rttMilliseconds: rtt + 50_000)
+                }
                 AnisetteConfigManager.shared.saveCachedV3ClientMeta(
-                    CachedV3ServerClientMeta(clientInfo: cInfo, userAgent: uAgent),
+                    CachedV3ServerClientMeta(
+                        clientInfo: normalizedClient.clientInfo,
+                        userAgent: normalizedClient.userAgent.isEmpty ? AppConstants.Anisette.defaultUserAgent : normalizedClient.userAgent
+                    ),
                     forServerURL: trimmed
                 )
                 return ProbedCandidate(urlString: trimmed, tier: 1, rttMilliseconds: rtt)
