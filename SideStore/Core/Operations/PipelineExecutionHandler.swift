@@ -66,6 +66,19 @@ enum ProfileCustomizationChoice: Sendable {
 
 protocol UserCustomizationHandler: AnyObject, Sendable {
     func resolveBundleIDOverride(initialBundleID: String) async throws -> (customID: String, appendTeamID: Bool)?
+    func resolveBundleIDOverride(
+        initialBundleID: String,
+        appName: String,
+        teamID: String,
+        reusableAppIDs: [ReusableAppIDCandidate]
+    ) async throws -> (customID: String, appendTeamID: Bool)?
+    func resolveBundleIDOverride(
+        initialBundleID: String,
+        appName: String,
+        teamID: String,
+        reusableAppIDs: [ReusableAppIDCandidate],
+        overwritableApps: [OverwritableAppCandidate]
+    ) async throws -> (customID: String, appendTeamID: Bool)?
     func resolveInfoPlistCustomization(
         targets: [InfoPlistTarget],
         initialBundleID: String,
@@ -92,5 +105,31 @@ protocol UserCustomizationHandler: AnyObject, Sendable {
     func resolveAppGroupMismatch(originalGroup: String, correctedGroup: String) async throws -> AppGroupResolution
     func resolveAppIconCustomization(appName: String) async throws -> URL?
     func resolveProvisioningProfileCustomization(appName: String, bundleID: String) async throws -> ProfileCustomizationChoice?
+}
+
+extension UserCustomizationHandler {
+    func resolveBundleIDOverride(
+        initialBundleID: String,
+        appName: String,
+        teamID: String,
+        reusableAppIDs: [ReusableAppIDCandidate]
+    ) async throws -> (customID: String, appendTeamID: Bool)? {
+        try await resolveBundleIDOverride(initialBundleID: initialBundleID)
+    }
+
+    func resolveBundleIDOverride(
+        initialBundleID: String,
+        appName: String,
+        teamID: String,
+        reusableAppIDs: [ReusableAppIDCandidate],
+        overwritableApps: [OverwritableAppCandidate]
+    ) async throws -> (customID: String, appendTeamID: Bool)? {
+        try await resolveBundleIDOverride(
+            initialBundleID: initialBundleID,
+            appName: appName,
+            teamID: teamID,
+            reusableAppIDs: reusableAppIDs
+        )
+    }
 }
 
