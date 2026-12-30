@@ -12,6 +12,51 @@ import CoreData
 import Network
 import SideSign
 
+public enum AutomatedExecutionScope {
+    @TaskLocal public static var isUnattendedShortcutTask: Bool = false
+
+    private final class ActiveSessionsTracker: @unchecked Sendable {
+        static let shared = ActiveSessionsTracker()
+        private let lock = NSLock()
+        private var activeTokens = Set<UUID>()
+
+        func begin() -> UUID {
+            let token = UUID()
+            lock.lock()
+            activeTokens.insert(token)
+            lock.unlock()
+            return token
+        }
+
+        func end(_ token: UUID) {
+            lock.lock()
+            activeTokens.remove(token)
+            lock.unlock()
+        }
+
+        var hasActiveSession: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return !activeTokens.isEmpty
+        }
+    }
+
+    @discardableResult
+    public static func beginSession() -> UUID {
+        ActiveSessionsTracker.shared.begin()
+    }
+
+    public static func endSession(_ token: UUID) {
+        ActiveSessionsTracker.shared.end(token)
+    }
+
+    public static var hasActiveAutomatedSession: Bool {
+        if isUnattendedShortcutTask {
+            return true
+        }
+        return ActiveSessionsTracker.shared.hasActiveSession
+    }
+}
 
 enum AlternateIconMode {
     case preserve
@@ -126,6 +171,27 @@ class OperationContext: WeightedOperationContext
         }
     }
 
+    func prepareForStepRetry(_ step: some OperationStep) {
+        guard let target = (step as Any) as? AnyHashable else { return }
+        if currentIndex < stepItems.count,
+           let currentTarget = (stepItems[currentIndex].step as Any) as? AnyHashable,
+           currentTarget == target
+        {
+            remainingReuses[currentIndex] = stepItems[currentIndex].maxReuse
+            return
+        }
+        if currentIndex > 0 {
+            let prevIndex = currentIndex - 1
+            if prevIndex < stepItems.count,
+               let itemTarget = (stepItems[prevIndex].step as Any) as? AnyHashable,
+               itemTarget == target
+            {
+                currentIndex = prevIndex
+                remainingReuses[prevIndex] = stepItems[prevIndex].maxReuse
+            }
+        }
+    }
+
     func attachProgressSlot(for step: some OperationStep, childProgress: Progress, parentProgress: Progress) throws -> Bool {
         guard let index = findIndex(for: step) else { return false }
         let item = stepItems[index]
@@ -229,6 +295,12 @@ final class SharedPipelineContext: @unchecked Sendable
 
     private var rawPendingProfiles: [String: PendingProfileBatch] = [:]
     private var rawHasInjectedProfiles: Bool = false
+    private var rawIsAutomatedBackgroundRun: Bool = false
+
+    var isAutomatedBackgroundRun: Bool {
+        get { lock.withLock { rawIsAutomatedBackgroundRun } }
+        set { lock.withLock { rawIsAutomatedBackgroundRun = newValue } }
+    }
 
     var pendingProfiles: [String: PendingProfileBatch] {
         get { lock.withLock { rawPendingProfiles } }
@@ -261,11 +333,18 @@ final class SharedPipelineContext: @unchecked Sendable
     func addPendingProfileBatch(_ batch: PendingProfileBatch) {
         lock.withLock { rawPendingProfiles[batch.bundleID] = batch }
     }
+
+    func resetForAnisetteFailoverRetry() {
+        lock.withLock {
+            rawAppIDs = nil
+            rawAppGroups = nil
+        }
+    }
 }
 
 class InstallAppOperationContext: PipelineOperationContext
 {
-    let bundleIdentifier: String
+    var bundleIdentifier: String
     var customBundleIdentifier: String?
     var customInfoPlistByBundleID: [String: [String: any Sendable]] = [:]
     var customEntitlementsByBundleID: [String: [String: any Sendable]] = [:]
@@ -277,6 +356,7 @@ class InstallAppOperationContext: PipelineOperationContext
     var useMainProfile = false
     var isFinished = false
     var isCellularRefreshGroup: Bool = false
+    var isAutomatedBackgroundRun: Bool = false
     var groupOperationsCount: Int = 1
 
     var overrideSigningCertificate: ALTCertificate?
