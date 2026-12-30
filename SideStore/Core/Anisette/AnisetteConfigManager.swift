@@ -2,8 +2,6 @@
 //  SideStore
 //
 //  Created by Magesh K on 31/7/26.
-//  Copyright © 2026 SideStore. All rights reserved.
-//
 
 import Foundation
 import AnisetteKit
@@ -1353,17 +1351,22 @@ private final class OvernightAnisetteIdentityVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let current = loadUnlocked()
-        return current.cachedV3ClientMetaByServer?[key]
+        guard var meta = current.cachedV3ClientMetaByServer?[key] else { return nil }
+        meta.clientInfo = meta.clientInfo.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;")
+        return meta
     }
 
     func saveCachedV3ClientMeta(_ meta: CachedV3ServerClientMeta, forServerURL rawServerURL: String) {
         guard let key = Self.normalizeServerKey(rawServerURL),
               !meta.clientInfo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        var normalizedMeta = meta
+        normalizedMeta.clientInfo = meta.clientInfo.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;")
+
         lock.lock()
         defer { lock.unlock() }
         var current = loadUnlocked()
         var metaMap = current.cachedV3ClientMetaByServer ?? [:]
-        metaMap[key] = meta
+        metaMap[key] = normalizedMeta
         current.cachedV3ClientMetaByServer = metaMap
 
         // Hễ lấy được /v3/client_info -> Nếu trước đó là V1 thì tự động thăng hạng lên V3 ngay!
@@ -1737,8 +1740,16 @@ public actor AnisetteConfigManager {
             return config
         }()
 
-        let resolvedClientInfo   = (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? AppConstants.Anisette.defaultClientInfo
-        let resolvedUserAgent    = (udUserAgent?.isEmpty == false ? udUserAgent : fileConfig?.userAgent) ?? AppConstants.Anisette.defaultUserAgent
+        let signInInfo  = ud.string(forKey: "signInAnisetteClientInfo")
+        let signInAgent = ud.string(forKey: "signInAnisetteUserAgent")
+        let fallbackClientInfo = (signInInfo?.isEmpty == false ? signInInfo : nil)
+            ?? "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+        let fallbackUserAgent  = (signInAgent?.isEmpty == false ? signInAgent : nil)
+            ?? AppConstants.Anisette.defaultUserAgent
+
+        let rawClientInfo        = (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? fallbackClientInfo
+        let resolvedClientInfo   = rawClientInfo.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;")
+        let resolvedUserAgent    = (udUserAgent?.isEmpty == false ? udUserAgent : fileConfig?.userAgent) ?? fallbackUserAgent
         let resolvedDeviceID     = (udDeviceID?.isEmpty == false ? udDeviceID : fileConfig?.customDeviceID)
         let resolvedLocalUserID  = (udLocalUserID?.isEmpty == false ? udLocalUserID : fileConfig?.customLocalUserID)
         let resolvedLocale       = (udLocale?.isEmpty == false ? udLocale : fileConfig?.customLocale)
@@ -1799,7 +1810,6 @@ public actor AnisetteConfigManager {
     public func importFromFile(url: URL) throws -> AnisetteConfig {
         let data = try Data(contentsOf: url)
         
-        // Flexible decoding supporting both camelCase and snake_case
         let config: AnisetteConfig
         if let direct = try? Foundation.JSONDecoder().decode(AnisetteConfig.self, from: data) {
             config = direct
@@ -1862,10 +1872,13 @@ public actor AnisetteConfigManager {
         ud.customAnisetteXcodeVersion = nil
         ud.customAnisetteSerialNumber = nil
         ud.customAnisetteRoutingInfo  = nil
+        ud.removeObject(forKey: "signInAnisetteClientInfo")
+        ud.removeObject(forKey: "signInAnisetteUserAgent")
         deleteConfigFile()
 
+
         let config = AnisetteConfig(
-            clientInfo: AppConstants.Anisette.defaultClientInfo,
+            clientInfo: "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>",
             userAgent: AppConstants.Anisette.defaultUserAgent
         )
         return config
