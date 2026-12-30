@@ -12,15 +12,16 @@ import AppIntents
 public struct ShortcutsProvider: AppShortcutsProvider
 {
     public static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: RefreshAllAppsIntent(),
+        AppShortcut(intent: RefreshAllAppsIntent(presentsNotifications: false),
                     phrases: [
+                        "Refresh All Apps (Wifi/4G) with \(.applicationName)",
                         "Refresh \(.applicationName)",
                         "Refresh \(.applicationName) apps",
                         "Refresh my \(.applicationName) apps",
                         "Refresh apps with \(.applicationName)",
                     ],
-                    shortTitle: "Refresh All Apps",
-                    systemImageName: "arrow.triangle.2.circlepath")
+                    shortTitle: "Refresh All Apps (Wifi/4G)",
+                    systemImageName: "wifi")
 
         AppShortcut(intent: InstallIPAIntent(),
                     phrases: [
