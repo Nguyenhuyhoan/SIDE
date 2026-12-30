@@ -32,10 +32,6 @@ public class DatabaseManager: @unchecked Sendable
     }
     
     private var startTask: Task<Void, Error>?
-    
-    private let coordinator = NSFileCoordinator()
-    private let coordinatorQueue = OperationQueue()
-    
     private var ignoreWillMigrateDatabaseNotification = false
 
     private init()
@@ -137,45 +133,8 @@ public class DatabaseManager: @unchecked Sendable
     
     public func updateFeaturedSortIDs() async
     {
-        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
-        context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy // DON'T use our custom merge policy, because that one ignores changes to featuredSortID.
-        await context.performAsync {
-            do
-            {
-                // Randomize source order
-                let fetchRequest = Source.fetchRequest()
-                let sources = try context.fetch(fetchRequest)
-                
-                for source in sources
-                {
-                    source.featuredSortID = UUID().uuidString
-                }
-                
-                try context.save()
-            }
-            catch
-            {
-                debugLog("Failed to update source order. \(error.localizedDescription)")
-            }
-            
-            do
-            {
-                // Randomize app order
-                let fetchRequest = StoreApp.fetchRequest()
-                let apps = try context.fetch(fetchRequest)
-                
-                for app in apps
-                {
-                    app.featuredSortID = UUID().uuidString
-                }
-                
-                try context.save()
-            }
-            catch
-            {
-                debugLog("Failed to update app order. \(error.localizedDescription)")
-            }
-        }
+        // ĐÃ TẮT HOÀN TOÀN: Không bao giờ lôi toàn bộ Nguồn và App trong DB ra gán lại UUID ngẫu nhiên rồi save() nữa!
+        return
     }
 
 
@@ -224,34 +183,28 @@ public class DatabaseManager: @unchecked Sendable
                 altStoreSource = Source.makeAltStoreSource(in: context)
             }
             
-            // Make sure to always update source URL to be current.
-            try! altStoreSource.setSourceURL(Source.altStoreSourceURL)
+            if altStoreSource.sourceURL != Source.altStoreSourceURL {
+                try? altStoreSource.setSourceURL(Source.altStoreSourceURL)
+            }
             
             let storeApp: StoreApp
-            
-            if let app = StoreApp.first(satisfying: NSPredicate(format: "%K == %@", #keyPath(StoreApp.bundleIdentifier), StoreApp.altstoreAppID), in: context)
-            {
+            if let app = StoreApp.first(satisfying: NSPredicate(format: "%K == %@", #keyPath(StoreApp.bundleIdentifier), StoreApp.altstoreAppID), in: context) {
                 storeApp = app
-            }
-            else
-            {
+            } else {
                 storeApp = StoreApp.makeAltStoreApp(version: localAppBundle.version, buildVersion: nil, in: context)
                 storeApp.source = altStoreSource
             }
                         
-            let serialNumber = CertificateManager.shared.getSigningCertificate(at: Bundle.Info.activeBundleURL)?.serialNumber
+            let serialNumber = CertificateManager.shared.activeCertificate?.serialNumber
+                ?? CertificateManager.shared.getSigningCertificate(at: Bundle.Info.activeBundleURL)?.serialNumber
             
             let installedApp: InstalledApp
-            
-            if let app = storeApp.installedApp
-            {
+            if let app = storeApp.installedApp {
                 installedApp = app
-            }
-            else
-            {
-                //TODO: Support build versions.
-                // For backwards compatibility reasons, we cannot use localApp's buildVersion as storeBuildVersion,
-                // or else the latest update will _always_ be considered new because we don't use buildVersions in our source (yet).
+                if !installedApp.useMainProfile {
+                    installedApp.useMainProfile = true
+                }
+            } else {
                 installedApp = try InstalledApp(
                     resignedAppBundle: localAppBundle,
                     originalBundleIdentifier: StoreApp.altstoreAppID,
@@ -260,164 +213,159 @@ public class DatabaseManager: @unchecked Sendable
                     context: context
                 )
                 
-                // figure out if the current AltStoreApp is signed with "Use Main Profie" option
-                // by checking if the first extension's entitlement's application-identifier matches current one
-                repeat {
-                    guard let pluginURL = Bundle.main.builtInPlugInsURL else {
-                        installedApp.useMainProfile = true
-                        break
-                    }
-                    guard let pluginFolders = try? FileManager.default.contentsOfDirectory(at: pluginURL, includingPropertiesForKeys: nil) else {
-                        installedApp.useMainProfile = true
-                        break
-                    }
-                    
-                    guard let pluginFolder = pluginFolders.first, let altPluginAppBundle = ALTApplication(fileURL: pluginFolder) else {
-                        installedApp.useMainProfile = true
-                        break
-                    }
-                    
-                    let entitlements = altPluginAppBundle.entitlements
-                    guard let appId = entitlements[ALTEntitlement.applicationIdentifier] as? String else {
-                        installedApp.useMainProfile = false
-                        debugLog("no ALTEntitlementApplicationIdentifier???")
-                        break
-                    }
-                    
-                    if appId.hasSuffix(Bundle.Info.activeBundleIdentifier) {
-                        installedApp.useMainProfile = true
-                    } else {
-                        installedApp.useMainProfile = false
-                    }
-                    
-                    
-                } while(false)
+                // Ép cứng luôn dùng Profile của App chính, không xin thêm App ID cho các App Extension / PlugIns khác
+                installedApp.useMainProfile = true
                 
                 installedApp.storeApp = storeApp
-                // Persist the release track for newly created self-app entries
                 if installedApp.releaseTrack == nil,
                    let trackEntity = storeApp.latestSupportedVersion?.releaseTrack {
                     installedApp.releaseTrack = trackEntity
                 }
             }
             
+            // Đảm bảo tất cả các ứng dụng đã cài trong Database đều bật useMainProfile = true
+            let allInstalledApps = InstalledApp.all(in: context)
+            for app in allInstalledApps where !app.useMainProfile {
+                app.useMainProfile = true
+            }
+            
             /* App Extensions */
             var installedExtensions = Set<InstalledExtension>()
-            
             for appExtension in localAppBundle.appExtensions
             {
                 let resignedBundleID = appExtension.bundleIdentifier
                 let originalBundleID = resignedBundleID.replacingOccurrences(of: localAppBundle.bundleIdentifier, with: StoreApp.altstoreAppID)
                 
                 let installedExtension: InstalledExtension
-                
-                if let appExtension = installedApp.appExtensions.first(where: { $0.bundleIdentifier == originalBundleID })
-                {
-                    installedExtension = appExtension
-                }
-                else
-                {
+                if let existing = installedApp.appExtensions.first(where: { $0.bundleIdentifier == originalBundleID }) {
+                    installedExtension = existing
+                } else {
                     installedExtension = try InstalledExtension(resignedAppExtensionBundle: appExtension, originalBundleIdentifier: originalBundleID, context: context)
                 }
-                
                 installedExtension.update(resignedAppExtensionBundle: appExtension)
-                
                 installedExtensions.insert(installedExtension)
             }
-            
-            installedApp.appExtensions = installedExtensions
-            
-            let bundleURL = Bundle.Info.activeBundleURL
-            let altstoreAppID = StoreApp.altstoreAppID
-            let extensionBundleIDMap = installedExtensions.reduce(into: [String: String]()) { dict, ext in
-                dict[ext.resignedBundleIdentifier] = ext.bundleIdentifier
+            if installedApp.appExtensions != installedExtensions {
+                installedApp.appExtensions = installedExtensions
             }
             
-            FileManager.default.prepareTemporaryURL { temporaryFileURL in
+            let targetAppBundleURL = installedApp.fileURL
+            let isMissingStagedBundle = !FileManager.default.fileExists(atPath: targetAppBundleURL.path)
+            let isVersionChanged = (installedApp.version != localAppBundle.version) || (installedApp.buildVersion != localAppBundle.buildVersion)
+            
+            // Đồng bộ gói .app chuẩn vào kho lưu trữ (installedApp.fileURL) và tính fingerprint ngay từ lần mở đầu tiên
+            // hoặc khi cập nhật phiên bản mới từ bên ngoài, giúp hiện Icon ngay lập tức và Refresh không bị lỗi targetAppBundle is nil:
+            if isMissingStagedBundle || installedApp.appBundleFingerprint == nil || isVersionChanged {
+                let bundleURL = Bundle.Info.activeBundleURL
+                let altstoreAppID = StoreApp.altstoreAppID
+                let localBundleID = localAppBundle.bundleIdentifier
+                let extensionBundleIDMap = installedExtensions.reduce(into: [String: String]()) { dict, ext in
+                    dict[ext.resignedBundleIdentifier] = ext.bundleIdentifier
+                }
+                
+                let tempDirectoryURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                let tempAppBundleURL = tempDirectoryURL.appendingPathComponent("App.app", isDirectory: true)
+                defer {
+                    try? FileManager.default.removeItem(at: tempDirectoryURL)
+                }
+                
                 do {
-                    try FileManager.default.copyItem(at: bundleURL, to: temporaryFileURL)
+                    try FileManager.default.createDirectory(at: tempDirectoryURL, withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: bundleURL, to: tempAppBundleURL)
+                    self.ensureOwnerWritePermissions(at: tempAppBundleURL)
                     
-                    guard let tempAppBundle = ALTApplication(fileURL: temporaryFileURL) else { throw ALTError(.invalidApp) }
+                    guard let tempAppBundle = ALTApplication(fileURL: tempAppBundleURL) else {
+                        throw ALTError(.invalidApp)
+                    }
+                    
                     try tempAppBundle.updateInfoPlist(with: [kCFBundleIdentifierKey as String: altstoreAppID])
-                    
                     for appExtension in tempAppBundle.appExtensions {
-                        guard let originalBundleID = extensionBundleIDMap[appExtension.bundleIdentifier] else { throw ALTError(.invalidApp) }
+                        let originalBundleID = extensionBundleIDMap[appExtension.bundleIdentifier]
+                            ?? appExtension.bundleIdentifier.replacingOccurrences(of: localBundleID, with: altstoreAppID)
                         try appExtension.updateInfoPlist(with: [kCFBundleIdentifierKey as String: originalBundleID])
                     }
                     
-                    let (signature, _) = try CacheAppOperation.cachePayload(for: temporaryFileURL)
-                    installedApp.appBundleFingerprint = signature
+                    // Đặt gói .app đã khôi phục Bundle ID gốc vào đúng installedApp.fileURL cho loadIcon() và PipelineRunner (Refresh)
+                    let parentDirectoryURL = targetAppBundleURL.deletingLastPathComponent()
+                    try FileManager.default.createDirectory(at: parentDirectoryURL, withIntermediateDirectories: true)
+                    if FileManager.default.fileExists(atPath: targetAppBundleURL.path) {
+                        try FileManager.default.removeItem(at: targetAppBundleURL)
+                    }
+                    try FileManager.default.copyItem(at: tempAppBundleURL, to: targetAppBundleURL)
+                    
+                    // Tính fingerprint từ bản tạm (tách riêng try? để nếu cache lỗi cũng không làm mất installedApp.fileURL)
+                    if let (signature, _) = try? CacheAppOperation.cachePayload(for: tempAppBundleURL) {
+                        installedApp.appBundleFingerprint = signature
+                    }
                 } catch {
-                    debugLog("Failed to cache SideStore app bundle: \(error)")
+                    print("[DatabaseManager] Failed to sync active app bundle to installedApp.fileURL: \(error)")
                 }
             }
-            
-            let cachedRefreshedDate = installedApp.refreshedDate
-            let cachedExpirationDate = installedApp.expirationDate
                         
-            // Must go after comparing versions to see if we need to update our cached AltStore app bundle.
             self.reconcileSelfFromSelfBinary(installedApp: installedApp, localAppBundle: localAppBundle, serialNumber: serialNumber)
             
-            if installedApp.refreshedDate < cachedRefreshedDate
-            {
-                // Embedded provisioning profile has a creation date older than our refreshed date.
-                // This most likely means we've refreshed the app since then, and profile is now outdated,
-                // so use cached dates instead (i.e. not the dates updated from provisioning profile).
-                
-                installedApp.refreshedDate = cachedRefreshedDate
-                installedApp.expirationDate = cachedExpirationDate
+            if context.hasChanges {
+                try context.save()
             }
-            
-            try context.save()
+        }
+    }
+    
+    private func ensureOwnerWritePermissions(at rootURL: URL)
+    {
+        let fileManager = FileManager.default
+        if let attributes = try? fileManager.attributesOfItem(atPath: rootURL.path),
+           let permissions = attributes[.posixPermissions] as? NSNumber {
+            let mode = permissions.uint16Value
+            if (mode & 0o200) == 0 {
+                try? fileManager.setAttributes([.posixPermissions: NSNumber(value: mode | 0o200)], ofItemAtPath: rootURL.path)
+            }
         }
         
-        await self.updateFeaturedSortIDs()
+        guard let enumerator = fileManager.enumerator(at: rootURL, includingPropertiesForKeys: nil, options: []) else { return }
+        for case let fileURL as URL in enumerator {
+            guard let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path),
+                  let fileType = attributes[.type] as? FileAttributeType,
+                  fileType != .typeSymbolicLink,
+                  let permissions = attributes[.posixPermissions] as? NSNumber else { continue }
+            
+            let mode = permissions.uint16Value
+            if (mode & 0o200) == 0 {
+                try? fileManager.setAttributes([.posixPermissions: NSNumber(value: mode | 0o200)], ofItemAtPath: fileURL.path)
+            }
+        }
     }
     
     private func reconcileSelfFromSelfBinary(installedApp: InstalledApp, localAppBundle: ALTApplication, serialNumber: String?) {
-        debugLog("[DatabaseManager] reconcileSelfFromSelfBinary: Started for '\(localAppBundle.name)' (\(localAppBundle.bundleIdentifier)).")
-        var binaryCertSerial: String? = nil
-        defer {
-            debugLog("""
-            [DatabaseManager] reconcileSelfFromSelfBinary: Completed
-              • name: '\(installedApp.name)'
-              • bundleID: '\(installedApp.bundleIdentifier)'
-              • version: '\(installedApp.version)'
-              • buildVersion: '\(installedApp.buildVersion)'
-              • refreshedDate: \(installedApp.refreshedDate)
-              • expirationDate: \(installedApp.expirationDate)
-              • installCertSerial: '\(installedApp.certificateSerialNumber ?? "nil")'
-              • binaryCertSerial: '\(binaryCertSerial ?? "nil")'
-              • binaryCertStatus: \(installedApp.certificateStatus)
-            
-            """)
+        if installedApp.name != localAppBundle.name {
+            installedApp.name = localAppBundle.name
+        }
+        if installedApp.resignedBundleIdentifier != localAppBundle.bundleIdentifier {
+            installedApp.resignedBundleIdentifier = localAppBundle.bundleIdentifier
+        }
+        if installedApp.version != localAppBundle.version {
+            installedApp.version = localAppBundle.version
+        }
+        if installedApp.buildVersion != localAppBundle.buildVersion {
+            installedApp.buildVersion = localAppBundle.buildVersion
         }
         
-        installedApp.name = localAppBundle.name
-        installedApp.resignedBundleIdentifier = localAppBundle.bundleIdentifier
-        installedApp.version = localAppBundle.version
-        installedApp.buildVersion = localAppBundle.buildVersion
-        
-        var status: CertificateStatus = .valid(isCrossSigned: false)
-        if let binaryCert = CertificateManager.shared.getSigningCertificate(at: localAppBundle.fileURL) {
-            binaryCertSerial = binaryCert.serialNumber
-            CertificateManager.shared.saveX509Certificate(binaryCert)
-            if binaryCert.expiryDate <= Date() {
-                status = .expired
-            }
+        let effectiveSerial = serialNumber
+        if installedApp.certificateSerialNumber != effectiveSerial {
+            installedApp.certificateSerialNumber = effectiveSerial
         }
-        
-        let effectiveSerial = binaryCertSerial ?? serialNumber
-        installedApp.certificateSerialNumber = effectiveSerial
         
         let activeKeychainSerial = CertificateManager.shared.activeCertificate?.serialNumber
         let isCross = (activeKeychainSerial != nil && !activeKeychainSerial!.isEmpty && effectiveSerial != nil && effectiveSerial != activeKeychainSerial)
-        if case .valid = status {
-            status = .valid(isCrossSigned: isCross)
+        let newStatus: CertificateStatus = .valid(isCrossSigned: isCross)
+        if installedApp.certificateStatus != newStatus {
+            installedApp.certificateStatus = newStatus
         }
-        installedApp.certificateStatus = status
         
-        if let provisioningProfile = localAppBundle.provisioningProfile {
+        // TỐI ƯU & BẢO VỆ DỮ LIỆU REFRESH:
+        // Chỉ cập nhật ngày từ file nhị phân gốc nếu ngày hết hạn trong file nhị phân MỚI HƠN ngày đang lưu trong DB.
+        // Giúp giữ nguyên 100% hạn 7 ngày sau khi Refresh bằng 4G / Shortcut và tránh ghi SQLite thừa mỗi lần mở app.
+        if let provisioningProfile = localAppBundle.provisioningProfile,
+           provisioningProfile.expirationDate > installedApp.expirationDate {
             installedApp.refreshedDate = provisioningProfile.creationDate
             installedApp.expirationDate = provisioningProfile.expirationDate
         }
