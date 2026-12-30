@@ -102,41 +102,86 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
 
 
     private func getPreferredBundleID(for targetAppBundle: ALTApplication, team: ALTTeam) async -> String? {
-        await DatabaseManager.shared.persistentContainer.performBackgroundTask { [weak self] (context) -> String? in
+        let teamSuffix = ".\(team.identifier)"
+
+        // 1. Khi người dùng (hoặc PatchInfoPlist) đã chỉ định rõ customBundleIdentifier
+        // (Dùng lại ID cũ / Thay ID mới / Cài đè App đã chọn), PHẢI tôn trọng tuyệt đối ID này,
+        // tuyệt đối không tự tra CoreData rồi lấy nhầm resignedBundleIdentifier của app khác đang sống.
+        if let explicitCustomID = self.context.customBundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !explicitCustomID.isEmpty {
+            let result: String
+            if self.context.appendTeamID && !explicitCustomID.lowercased().hasSuffix(teamSuffix.lowercased()) {
+                result = "\(explicitCustomID)\(teamSuffix)"
+            } else {
+                result = explicitCustomID
+            }
+            self.debugLog("[FetchProvisioningProfiles] preferredBundleID from explicit customBundleIdentifier: \(result)")
+            return result
+        }
+
+        // 2. Nếu context đã gắn sẵn installedApp (refresh / cập nhật / cài đè đã khớp sẵn) thì lấy đúng resignedBundleIdentifier của app đó.
+        if let currentInstalledApp = self.context.installedApp {
+            let appObjectID = currentInstalledApp.objectID
+            let bgContext = self.context.dbBackgroundContext
+            let directResigned: String? = await bgContext.perform {
+                guard let appInContext = (try? bgContext.existingObject(with: appObjectID)) as? InstalledApp else {
+                    return nil
+                }
+                let resigned = appInContext.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !resigned.isEmpty else { return nil }
+                return resigned
+            }
+            if let directResigned {
+                let result = directResigned.lowercased().hasSuffix(teamSuffix.lowercased())
+                    ? directResigned
+                    : "\(directResigned)\(teamSuffix)"
+                self.debugLog("[FetchProvisioningProfiles] preferredBundleID from context.installedApp: \(result)")
+                return result
+            }
+        }
+
+        // 3. Fallback CoreData (chỉ chạy khi không có customBundleIdentifier và không có context.installedApp):
+        // CHỈ khớp theo đúng resignedBundleIdentifier đang sống (isActive == YES) — tuyệt đối không khớp theo origBundleID
+        // kẻo đè nhầm lên một app khác cùng IPA gốc nhưng đang sống ở custom Bundle ID khác.
+        let isCoreSelfApp = targetAppBundle.isAltStoreApp || targetAppBundle.bundleIdentifier.isAltStoreAppID
+        return await DatabaseManager.shared.persistentContainer.performBackgroundTask { [weak self] (context) -> String? in
             guard let self else { return nil }
-            let target = self.context.targetBundleIdentifier
-            let predicate = NSPredicate(
-                format: "(%K == %@) OR (%K == %@)",
-                #keyPath(InstalledApp.customBundleIdentifier), target,
-                #keyPath(InstalledApp.resignedBundleIdentifier), target
-            )
-            guard let installedApp = InstalledApp.first(satisfying: predicate, in: context) else {
-                self.verboseLog("[FetchProvisioningProfiles] No existing InstalledApp found for target: \(target)")
+            let target = self.context.targetBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !target.isEmpty else { return nil }
+
+            let targetWithTeam = target.lowercased().hasSuffix(teamSuffix.lowercased())
+                ? target
+                : "\(target)\(teamSuffix)"
+
+            let matchedApp: InstalledApp?
+            if isCoreSelfApp, let altStore = InstalledApp.fetchAltStore(in: context) {
+                matchedApp = altStore
+            } else {
+                let predicate = NSPredicate(
+                    format: "(%K == YES) AND ((%K ==[c] %@) OR (%K ==[c] %@))",
+                    #keyPath(InstalledApp.isActive),
+                    #keyPath(InstalledApp.resignedBundleIdentifier), target,
+                    #keyPath(InstalledApp.resignedBundleIdentifier), targetWithTeam
+                )
+                matchedApp = InstalledApp.first(satisfying: predicate, in: context)
+            }
+
+            guard let installedApp = matchedApp else {
+                self.verboseLog("[FetchProvisioningProfiles] No active InstalledApp matched resignedBundleIdentifier for target: \(target)")
                 return nil
             }
             
-            // Teams match if installedApp.team has same identifier as team (or team is nil)
-            // AND installedApp.resignedBundleIdentifier actually contains the team's identifier.
+            let resigned = installedApp.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !resigned.isEmpty else { return nil }
+
             let teamsMatch = (installedApp.team?.identifier == team.identifier || installedApp.team == nil)
-                             && installedApp.resignedBundleIdentifier.contains(team.identifier)
+                             && resigned.lowercased().hasSuffix(teamSuffix.lowercased())
             
-            self.verboseLog("[FetchProvisioningProfiles] preferredBundleID check: app=\(targetAppBundle.bundleIdentifier), installedResignedID=\(installedApp.resignedBundleIdentifier), installedTeam=\(installedApp.team?.identifier ?? "nil"), targetTeam=\(team.identifier), teamsMatch=\(teamsMatch)")
+            self.verboseLog("[FetchProvisioningProfiles] preferredBundleID check: app=\(targetAppBundle.bundleIdentifier), installedResignedID=\(resigned), installedTeam=\(installedApp.team?.identifier ?? "nil"), targetTeam=\(team.identifier), teamsMatch=\(teamsMatch)")
 
-            // TODO: @mahee96: Try to keep the debug build and release build operations similar, refactor later with proper reasoning
-            //                 for now, restricted it to debug on simulator only
-            #if DEBUG && targetEnvironment(simulator)
-
-            let result = teamsMatch ? installedApp.resignedBundleIdentifier : nil
-            self.debugLog("[FetchProvisioningProfiles] preferredBundleID result (DEBUG simulator): \(result ?? "nil")")
+            let result = teamsMatch ? resigned : "\(resigned)\(teamSuffix)"
+            self.debugLog("[FetchProvisioningProfiles] preferredBundleID result: \(result)")
             return result
-
-            #else
-            
-            let result = teamsMatch ? installedApp.resignedBundleIdentifier : nil
-            self.debugLog("[FetchProvisioningProfiles] preferredBundleID result: \(result ?? "nil")")
-            return result
-            
-            #endif
         }
     }
     
@@ -146,10 +191,14 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         let parentID: String
         if let preferredBundleID = await self.getPreferredBundleID(for: targetAppBundle, team: team) {
             parentID = preferredBundleID
-        } else if self.context.appendTeamID {
-            parentID = "\(self.context.targetBundleIdentifier).\(team.identifier)"
         } else {
-            parentID = self.context.targetBundleIdentifier
+            let rawTarget = self.context.targetBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            let teamSuffix = ".\(team.identifier)"
+            if rawTarget.lowercased().hasSuffix(teamSuffix.lowercased()) {
+                parentID = rawTarget
+            } else {
+                parentID = "\(rawTarget)\(teamSuffix)"
+            }
         }
 
         let bundleID: String
@@ -158,7 +207,8 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
                 throw OperationError.invalidApp(reason: "Extension bundle ID '\(targetAppBundle.bundleIdentifier)' does not start with parent bundle ID '\(parentAppBundle.bundleIdentifier)'.")
             }
             let suffix = String(targetAppBundle.bundleIdentifier.dropFirst(parentAppBundle.bundleIdentifier.count))
-            bundleID = parentID + suffix
+            let cleanParentBase = UserCustomizationOperation.stripTrailingTeamID(from: parentID, teamID: team.identifier)
+            bundleID = "\(cleanParentBase)\(suffix).\(team.identifier)"
             self.debugLog("[FetchProvisioningProfiles] Extension bundleID with suffix: \(bundleID)")
         } else {
             bundleID = parentID
@@ -174,18 +224,31 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
         }
         
         self.debugLog("[FetchProvisioningProfiles] Registering App ID with name '\(preferredName)' and bundleID '\(bundleID)'...")
-        let appID = try await self.registerAppID(for: targetAppBundle, name: preferredName, bundleIdentifier: bundleID, team: team)
-        self.debugLog("[FetchProvisioningProfiles] App ID registered successfully: \(appID.bundleIdentifier) (\(appID.identifier))")
+        let (appID, wasAlreadyOnPortal) = try await self.registerAppID(for: targetAppBundle, name: preferredName, bundleIdentifier: bundleID, team: team)
+        self.debugLog("[FetchProvisioningProfiles] App ID resolved: \(appID.bundleIdentifier) (\(appID.identifier), existingOnPortal: \(wasAlreadyOnPortal))")
         
         self.debugLog("[FetchProvisioningProfiles] Updating features for App ID \(appID.bundleIdentifier)...")
         let updatedAppID = try await self.updateFeatures(for: appID, targetAppBundle: targetAppBundle, team: team)
         
+        let requiredGroups = try await self.resolveRequiredAdjustedAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team)
+        verboseLog(targetAppBundle.dumpMachOInfo())
+
+        if wasAlreadyOnPortal && (self.context.installedApp != nil || requiredGroups.isEmpty) {
+            self.debugLog("[FetchProvisioningProfiles] Fast-lane renewal: downloading provisioning profile directly for existing App ID \(updatedAppID.bundleIdentifier)...")
+            let fastProfile = try await self.downloadProfileWithDeviceRecovery(for: updatedAppID, team: team)
+            if requiredGroups.isEmpty || self.profileSatisfiesAppGroups(fastProfile, requiredGroups: requiredGroups) {
+                self.debugLog("[FetchProvisioningProfiles] Fast-lane renewal succeeded for \(updatedAppID.bundleIdentifier) (Expiration: \(String(describing: fastProfile.expirationDate))) — skipped redundant App Group assignment!")
+                return fastProfile
+            }
+            self.debugLog("[FetchProvisioningProfiles] Downloaded profile for \(updatedAppID.bundleIdentifier) is missing required App Groups \(requiredGroups); falling back to full App Group assignment...")
+        }
+        
         self.debugLog("[FetchProvisioningProfiles] Updating app groups for App ID \(updatedAppID.bundleIdentifier)...")
         let groupAppID = try await self.updateAppGroups(for: updatedAppID, targetAppBundle: targetAppBundle, team: team)
         
-        verboseLog(targetAppBundle.dumpMachOInfo())
         self.debugLog("[FetchProvisioningProfiles] Fetching provisioning profile from Apple for App ID \(groupAppID.bundleIdentifier)...")
-        let profile = try await DeveloperPortalProxy.shared.downloadProvisioningProfile(for: groupAppID, deviceType: DeveloperPortalProxy.currentDeviceType, team: team)
+        let profile = try await self.downloadProfileWithDeviceRecovery(for: groupAppID, team: team)
+        
         self.debugLog("[FetchProvisioningProfiles] Provisioning profile fetched for \(groupAppID.bundleIdentifier) (Name: \(profile.name), Expiration: \(String(describing: profile.expirationDate)))")
         return profile
     }
@@ -194,10 +257,88 @@ class FetchProvisioningProfilesOperation: BasePipelineOperation<InstallAppOperat
 
 private extension FetchProvisioningProfilesOperation{
         
+    func downloadProfileWithDeviceRecovery(for appID: ALTAppID, team: ALTTeam) async throws -> ALTProvisioningProfile {
+        do {
+            return try await DeveloperPortalProxy.shared.downloadProvisioningProfile(for: appID, deviceType: DeveloperPortalProxy.currentDeviceType, team: team)
+        } catch {
+            let nsError = error as NSError
+            if nsError.code == 8220 || nsError.localizedDescription.contains("8220") || nsError.localizedDescription.localizedCaseInsensitiveContains("no devices") {
+                self.debugLog("[FetchProvisioningProfiles] Caught error 8220 (No devices on team). Registering current device now and retrying...")
+                UserDefaults.standard.isDeviceRegistered = false
+                _ = try await DeviceRegistrationFlow().registerCurrentDevice(for: team)
+                return try await DeveloperPortalProxy.shared.downloadProvisioningProfile(for: appID, deviceType: DeveloperPortalProxy.currentDeviceType, team: team)
+            } else {
+                throw error
+            }
+        }
+    }
+
+    func resolveRequiredAdjustedAppGroups(for appID: ALTAppID, targetAppBundle: ALTApplication, team: ALTTeam) async throws -> [String] {
+        let bundleID = targetAppBundle.bundleIdentifier
+        var entitlements = self.context.customEntitlementsByBundleID[bundleID]
+            ?? targetAppBundle.entitlements
+        for (key, value) in self.context.additionalEntitlements {
+            entitlements[key] = value
+        }
+
+        guard var applicationGroups = entitlements[ALTEntitlement.appGroups.rawValue] as? [String], !applicationGroups.isEmpty else {
+            return []
+        }
+
+        for group in applicationGroups {
+            if group.contains("$(APP_GROUP_IDENTIFIER)") {
+                throw OperationError.invalidParameters("Application group '\(group)' contains raw placeholder '$(APP_GROUP_IDENTIFIER)'.")
+            }
+        }
+
+        if targetAppBundle.isAltStoreApp {
+            applicationGroups.removeAll { $0.contains("AltStore") }
+            var altStoreAppGroupID = Bundle.baseAltStoreAppGroupID
+            for group in applicationGroups {
+                if group.contains("AltWidget") {
+                    altStoreAppGroupID += ".AltWidget"
+                    break
+                }
+            }
+            if let index = applicationGroups.firstIndex(where: { $0.contains(Bundle.baseAltStoreAppGroupID) }) {
+                applicationGroups[index] = altStoreAppGroupID
+            } else {
+                applicationGroups.append(altStoreAppGroupID)
+            }
+        }
+
+        var seen = Set<String>()
+        var result: [String] = []
+        for groupIdentifier in applicationGroups {
+            let adjusted = try await self.adjustedGroupIdentifier(for: groupIdentifier, appID: appID, targetAppBundle: targetAppBundle, team: team)
+            if seen.insert(adjusted).inserted {
+                result.append(adjusted)
+            }
+        }
+        return result
+    }
+
+    func profileSatisfiesAppGroups(_ profile: ALTProvisioningProfile, requiredGroups: [String]) -> Bool {
+        guard !requiredGroups.isEmpty else { return true }
+        let rawEntitlements = profile.entitlements
+        let key = ALTEntitlement.appGroups.rawValue
+        let existingGroups: [String]
+        if let strArray = rawEntitlements[ALTEntitlement.appGroups] as? [String] {
+            existingGroups = strArray
+        } else if let nsObj = (rawEntitlements as Any) as? NSDictionary,
+                  let fallbackArray = nsObj[key] as? [String] {
+            existingGroups = fallbackArray
+        } else {
+            return false
+        }
+        let existingLower = Set(existingGroups.map { $0.lowercased() })
+        return requiredGroups.allSatisfy { existingLower.contains($0.lowercased()) }
+    }
+
     func registerAppID(for targetAppBundle: ALTApplication,
                                name: String,
                                bundleIdentifier: String,
-                               team: ALTTeam) async throws -> ALTAppID {
+                               team: ALTTeam) async throws -> (ALTAppID, Bool) {
         let appIDs = try await TaskChainCoalescer.shared.coalesce(key: "fetch_app_ids_\(team.identifier)") {
             if let cachedAppIDs = self.context.sharedContext.appIDs {
                 self.debugLog("[FetchProvisioningProfiles] Using cached App IDs from shared context.")
@@ -210,23 +351,32 @@ private extension FetchProvisioningProfilesOperation{
             return fetchedAppIDs
         }
         
-        if let appID = appIDs.first(where: { $0.bundleIdentifier.lowercased() == bundleIdentifier.lowercased() }) {
+        let trimmedTarget = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let teamSuffix = ".\(team.identifier)"
+        let targetWithTeam = trimmedTarget.lowercased().hasSuffix(teamSuffix.lowercased())
+            ? trimmedTarget
+            : "\(trimmedTarget)\(teamSuffix)"
+        let targetWithoutTeam = UserCustomizationOperation.stripTrailingTeamID(from: trimmedTarget, teamID: team.identifier)
+
+        if let appID = appIDs.first(where: {
+            $0.bundleIdentifier.caseInsensitiveCompare(trimmedTarget) == .orderedSame ||
+            $0.bundleIdentifier.caseInsensitiveCompare(targetWithTeam) == .orderedSame ||
+            $0.bundleIdentifier.caseInsensitiveCompare("\(targetWithoutTeam)\(teamSuffix)") == .orderedSame
+        }) {
             self.debugLog("[FetchProvisioningProfiles] Found existing App ID on portal: \(appID.bundleIdentifier)")
-            return appID
+            return (appID, true)
         } else {
-            let requiredAppIDs = 1 + targetAppBundle.appExtensions.count
+            let requiredAppIDs = 1 + (self.context.useMainProfile ? 0 : targetAppBundle.appExtensions.count)
             let availableAppIDs = max(0, Team.maximumFreeAppIDs - appIDs.count)
-            self.verboseLog("[FetchProvisioningProfiles] App ID not found on portal for '\(bundleIdentifier)'. Required: \(requiredAppIDs), Available: \(availableAppIDs) (teamType: \(team.type))")
+            self.verboseLog("[FetchProvisioningProfiles] App ID not found on portal for '\(targetWithTeam)'. Required: \(requiredAppIDs), Available: \(availableAppIDs) (teamType: \(team.type))")
             
-            let sortedExpirationDates = appIDs.compactMap { $0.expirationDate }.sorted(by: { $0 < $1 })
+            let appIDName = self.sanitizeAppIDName(name: name, bundleIdentifier: targetWithTeam)
             
-            let appIDName = self.sanitizeAppIDName(name: name, bundleIdentifier: bundleIdentifier)
-            
-            self.debugLog("[FetchProvisioningProfiles] Calling DeveloperPortalProxy.shared.addAppID with name '\(appIDName)' and identifier '\(bundleIdentifier)'...")
-            let appID = try await DeveloperPortalProxy.shared.addAppID(name: appIDName, bundleIdentifier: bundleIdentifier, team: team)
+            self.debugLog("[FetchProvisioningProfiles] Calling DeveloperPortalProxy.shared.addAppID with name '\(appIDName)' and identifier '\(targetWithTeam)'...")
+            let appID = try await DeveloperPortalProxy.shared.addAppID(name: appIDName, bundleIdentifier: targetWithTeam, team: team)
             self.context.sharedContext.appendAppID(appID)
             self.debugLog("[FetchProvisioningProfiles] Successfully registered new App ID '\(appID.bundleIdentifier)' on Apple portal.")
-            return appID
+            return (appID, false)
         }
     }
     
@@ -323,14 +473,7 @@ private extension FetchProvisioningProfilesOperation{
         
         if targetAppBundle.isAltStoreApp {
             verboseLog("[FetchProvisioningProfiles] Application groups before modifying for SideStore: \(applicationGroups)")
-            
-            // Remove app groups that contain AltStore since they can be problematic (cause SideStore to expire early)
-            for (index, group) in applicationGroups.enumerated() {
-                if group.contains("AltStore") {
-                    verboseLog("[FetchProvisioningProfiles] Removing application group: \(group)")
-                    applicationGroups.remove(at: index)
-                }
-            }
+            applicationGroups.removeAll { $0.contains("AltStore") }
             
             // Make sure we add .AltWidget for the widget
             var altStoreAppGroupID = Bundle.baseAltStoreAppGroupID
@@ -376,15 +519,19 @@ private extension FetchProvisioningProfilesOperation{
                 guard seenGroupIDs.insert(adjustedGroupIdentifier).inserted else { continue }
                 
                 let group: ALTAppGroup
-                if let existing = self.context.sharedContext.appGroups?.first(where: { $0.groupIdentifier == adjustedGroupIdentifier }) {
+                if let existing = self.context.sharedContext.appGroups?.first(where: {
+                    $0.groupIdentifier.caseInsensitiveCompare(adjustedGroupIdentifier) == .orderedSame
+                }) {
                     group = existing
                 } else {
                     // Not all characters are allowed in group names, so we replace periods with spaces (like Apple does).
                     let name = "SideStore " + groupIdentifier.replacingOccurrences(of: ".", with: " ")
                     do {
-                        group = try await TaskChainCoalescer.shared.coalesce(key: "add_app_group_\(adjustedGroupIdentifier)") {
+                        group = try await TaskChainCoalescer.shared.coalesce(key: "add_app_group_\(adjustedGroupIdentifier.lowercased())") {
                             // skip add if already added into shared by other tasks
-                            if let existing = self.context.sharedContext.appGroups?.first(where: { $0.groupIdentifier == adjustedGroupIdentifier }) {
+                            if let existing = self.context.sharedContext.appGroups?.first(where: {
+                                $0.groupIdentifier.caseInsensitiveCompare(adjustedGroupIdentifier) == .orderedSame
+                            }) {
                                 return existing
                             }
                             let newGroup = try await DeveloperPortalProxy.shared.addAppGroup(name: name, groupIdentifier: adjustedGroupIdentifier, team: team)
@@ -432,7 +579,10 @@ private extension FetchProvisioningProfilesOperation{
             let correctedGroup = "group." + appID.bundleIdentifier
             let originalGroupWithTeam = groupIdentifier + "." + team.identifier
             
-            if UserDefaults.standard.autoFixAppGroupIDs {
+            if UserDefaults.standard.autoFixAppGroupIDs
+                || self.context.isAutomatedBackgroundRun
+                || AutomatedExecutionScope.hasActiveAutomatedSession
+            {
                 return correctedGroup
             } else {
                 let decision = try await self.context.handler.userCustomizationHandler.resolveAppGroupMismatch(
