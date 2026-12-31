@@ -81,6 +81,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
         set { lock.withLock { cachedActivelyInjectingInBackground = newValue } }
     }
 
+    private let diskQueue = DispatchQueue(label: "com.sidestore.cellular.stagedBatches.disk")
     private var inMemoryStagedSnapshot: (batches: [PendingProfileBatch], timestamp: TimeInterval)?
 
     private var stagedBatchesFileURL: URL {
@@ -92,19 +93,22 @@ public final class CellularRefreshManager: @unchecked Sendable {
                 try? fm.createDirectory(
                     at: dir,
                     withIntermediateDirectories: true,
-                    attributes: [.protectionKey: FileProtectionType.none]
+                    attributes: [.protectionKey: FileProtectionType.completeFileProtectionUntilFirstUserAuthentication]
                 )
-            } else {
-                try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: dir.path)
             }
             return dir.appendingPathComponent("cellular_staged_batches.plist")
         }
         return fm.temporaryDirectory.appendingPathComponent("cellular_staged_batches.plist")
     }
 
-    private var legacyStagedBatchesFileURL: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("cellular_staged_batches.json")
+    private var legacyStagedBatchesFileURLs: [URL] {
+        guard let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            return []
+        }
+        return [
+            cachesDir.appendingPathComponent("cellular_staged_batches.json"),
+            cachesDir.appendingPathComponent("SideStore.ShortcutStage1Batches.plist")
+        ]
     }
 
     public var hasRecentStagedBatches: Bool {
@@ -113,29 +117,41 @@ public final class CellularRefreshManager: @unchecked Sendable {
 
     internal var stagedBatches: [PendingProfileBatch] {
         get {
-            lock.withLock {
-                let now = Date().timeIntervalSince1970
-                let maxAge: TimeInterval = 600
+            let now = Date().timeIntervalSince1970
+            let maxAge: TimeInterval = 600
 
-                if let mem = inMemoryStagedSnapshot {
-                    if (now - mem.timestamp) <= maxAge {
+            if let cached: [PendingProfileBatch] = lock.withLock({
+                guard let mem = inMemoryStagedSnapshot else { return nil }
+                if (now - mem.timestamp) <= maxAge {
+                    return mem.batches
+                }
+                inMemoryStagedSnapshot = nil
+                return nil
+            }) {
+                return cached
+            }
+
+            return diskQueue.sync {
+                let syncNow = Date().timeIntervalSince1970
+                if let cached: [PendingProfileBatch] = lock.withLock({
+                    guard let mem = inMemoryStagedSnapshot else { return nil }
+                    if (syncNow - mem.timestamp) <= maxAge {
                         return mem.batches
-                    } else {
-                        inMemoryStagedSnapshot = nil
                     }
+                    inMemoryStagedSnapshot = nil
+                    return nil
+                }) {
+                    return cached
                 }
 
                 let fm = FileManager.default
-                let primaryURL = stagedBatchesFileURL
-                var candidateURLs: [URL] = [primaryURL]
-                if let legacy = legacyStagedBatchesFileURL {
-                    candidateURLs.append(legacy)
-                }
+                let candidateURLs: [URL] = [stagedBatchesFileURL] + legacyStagedBatchesFileURLs
 
                 for fileURL in candidateURLs {
-                    guard fm.fileExists(atPath: fileURL.path) else { continue }
-                    try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: fileURL.path)
-                    guard let data = try? Data(contentsOf: fileURL) else { continue }
+                    guard fm.fileExists(atPath: fileURL.path),
+                          let data = try? Data(contentsOf: fileURL) else {
+                        continue
+                    }
 
                     let decoded: [PersistedProfileBatch]? =
                         (try? PropertyListDecoder().decode([PersistedProfileBatch].self, from: data))
@@ -145,7 +161,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
                         try? fm.removeItem(at: fileURL)
                         continue
                     }
-                    guard (now - first.timestamp) <= maxAge else {
+                    guard (syncNow - first.timestamp) <= maxAge else {
                         try? fm.removeItem(at: fileURL)
                         continue
                     }
@@ -153,7 +169,9 @@ public final class CellularRefreshManager: @unchecked Sendable {
                     let loaded = persisted.map {
                         PendingProfileBatch(bundleID: $0.bundleID, profiles: $0.profiles, app: nil, certStatus: nil)
                     }
-                    inMemoryStagedSnapshot = (batches: loaded, timestamp: first.timestamp)
+                    lock.withLock {
+                        inMemoryStagedSnapshot = (batches: loaded, timestamp: first.timestamp)
+                    }
                     return loaded
                 }
 
@@ -161,35 +179,38 @@ public final class CellularRefreshManager: @unchecked Sendable {
             }
         }
         set {
-            lock.withLock {
+            diskQueue.sync {
                 let fileURL = stagedBatchesFileURL
                 let fm = FileManager.default
-                if let legacy = legacyStagedBatchesFileURL {
-                    try? fm.removeItem(at: legacy)
+                for legacyURL in legacyStagedBatchesFileURLs {
+                    try? fm.removeItem(at: legacyURL)
                 }
-                if newValue.isEmpty {
-                    inMemoryStagedSnapshot = nil
-                    try? fm.removeItem(at: fileURL)
-                } else {
-                    let now = Date().timeIntervalSince1970
-                    let cleanBatches = newValue.map {
-                        PendingProfileBatch(bundleID: $0.bundleID, profiles: $0.profiles, app: nil, certStatus: $0.certStatus)
-                    }
-                    inMemoryStagedSnapshot = (batches: cleanBatches, timestamp: now)
 
-                    let persisted = cleanBatches.map {
-                        PersistedProfileBatch(bundleID: $0.bundleID, profiles: $0.profiles, timestamp: now)
-                    }
-                    let encoder = PropertyListEncoder()
-                    encoder.outputFormat = .binary
-                    if let data = try? encoder.encode(persisted) {
-                        do {
-                            try data.write(to: fileURL, options: [.atomic, .noFileProtection])
-                        } catch {
-                            try? fm.removeItem(at: fileURL)
-                            try? data.write(to: fileURL, options: [.noFileProtection])
-                        }
-                        try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: fileURL.path)
+                if newValue.isEmpty {
+                    lock.withLock { inMemoryStagedSnapshot = nil }
+                    try? fm.removeItem(at: fileURL)
+                    return
+                }
+
+                let now = Date().timeIntervalSince1970
+                let cleanBatches = newValue.map {
+                    PendingProfileBatch(bundleID: $0.bundleID, profiles: $0.profiles, app: nil, certStatus: $0.certStatus)
+                }
+                lock.withLock {
+                    inMemoryStagedSnapshot = (batches: cleanBatches, timestamp: now)
+                }
+
+                let persisted = cleanBatches.map {
+                    PersistedProfileBatch(bundleID: $0.bundleID, profiles: $0.profiles, timestamp: now)
+                }
+                let encoder = PropertyListEncoder()
+                encoder.outputFormat = .binary
+                if let data = try? encoder.encode(persisted) {
+                    do {
+                        try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    } catch {
+                        try? fm.removeItem(at: fileURL)
+                        try? data.write(to: fileURL, options: [.completeFileProtectionUntilFirstUserAuthentication])
                     }
                 }
             }
@@ -322,7 +343,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
             let flags = Int32(current.pointee.ifa_flags)
             let isUp = (flags & IFF_UP) != 0 && (flags & IFF_RUNNING) != 0
             if isUp, let namePtr = current.pointee.ifa_name, let addr = current.pointee.ifa_addr {
-                if String(cString: namePtr) == "pdp_ip0" {
+                if String(cString: namePtr).hasPrefix("pdp_ip") {
                     let family = Int32(addr.pointee.sa_family)
                     if family == AF_INET {
                         let sin = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
