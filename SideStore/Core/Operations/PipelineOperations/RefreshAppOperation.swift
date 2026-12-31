@@ -31,9 +31,24 @@ final class RefreshAppOperation: BasePipelineOperation<InstallAppOperationContex
         self.setProgress(10)
         
         if self.context.isCellularRefreshGroup {
-            debugLog("[RefreshAppOperation] Queueing \(self.context.bundleIdentifier) into batch profile injection (isCellularRefreshGroup = true)")
+            let trackingID: String
+            if let app = self.context.installedApp {
+                if let managedContext = app.managedObjectContext {
+                    trackingID = await managedContext.perform {
+                        let resigned = app.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                        return resigned.isEmpty ? app.bundleIdentifier : resigned
+                    }
+                } else {
+                    let resigned = app.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                    trackingID = resigned.isEmpty ? app.bundleIdentifier : resigned
+                }
+            } else {
+                trackingID = self.context.bundleIdentifier
+            }
+
+            debugLog("[RefreshAppOperation] Queueing \(trackingID) into batch profile injection (isCellularRefreshGroup = true)")
             self.context.sharedContext.addPendingProfileBatch(PendingProfileBatch(
-                bundleID: self.context.bundleIdentifier,
+                bundleID: trackingID,
                 profiles: profiles.values.map { $0.data },
                 app: self.context.installedApp,
                 certStatus: self.context.targetCertStatus
