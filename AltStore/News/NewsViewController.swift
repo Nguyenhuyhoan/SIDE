@@ -3722,8 +3722,8 @@ struct EgernSetupGuidePageView: SwiftUI.View {
     private var whyEgernCard: some SwiftUI.View {
         SkySectionCard(title: "VÌ SAO DÙNG EGERN VPN?", icon: "info.circle.fill", color: CSSTheme.secondary) {
             guideBox {
-                stepLine("Hiện tại ứng dụng **LocalDevVPN đã bị xoá khỏi App Store**, nên những máy mới cài hoặc lỡ xoá sẽ không thể tải lại được nữa.", size: 14)
-                stepLine("Vì vậy, chúng ta sử dụng **Egern VPN** kết hợp tệp cấu hình **Egern.yaml** để tạo kết nối nội bộ giúp SideStore làm mới ứng dụng qua Wi-Fi và 4G miễn phí, ổn định tương đương LocalDevVPN.", size: 14, color: CSSTheme.subText)
+                stepLine("Mặc dù **LocalDevVPN** đã bị xoá khỏi App Store, bạn vẫn có thể tải lại ứng dụng này bằng phương pháp hướng dẫn tại tab **“Sửa Lỗi”** (*Tải App Bản Cũ Hoặc Đã Bị Xóa Khỏi AppStore*).", size: 14)
+                stepLine("Bên cạnh đó, **Egern VPN** kết hợp tệp cấu hình **Egern.yaml** là giải pháp thay thế và dự phòng hoàn hảo — gọn nhẹ, miễn phí, ổn định tương đương LocalDevVPN để tạo kết nối nội bộ giúp SideStore làm mới ứng dụng mượt mà qua cả Wi-Fi lẫn 4G.", size: 14, color: CSSTheme.subText)
             }
         }
     }
@@ -3767,19 +3767,18 @@ struct EgernSetupGuidePageView: SwiftUI.View {
     }
 
     private var step3ImportProfileCard: some SwiftUI.View {
-        SkySectionCard(title: "BƯỚC 3: NHẬP CẤU HÌNH & BẬT VPN TRONG EGERN", icon: "3.circle.fill", color: CSSTheme.magenta) {
+        SkySectionCard(title: "BƯỚC 3: NHẬP HỒ SƠ & BẬT VPN TRONG EGERN", icon: "3.circle.fill", color: CSSTheme.magenta) {
             VStack(alignment: .leading, spacing: 12) {
                 guideBox {
                     stepLine("1. Mở ứng dụng **Egern** lên.")
-                    stepLine("2. Nhấn vào nút **Tải lại** (biểu tượng 2 mũi tên xoay vòng tròn ở **góc trên cùng bên trái**) hoặc vào mục **Cấu hình**.")
-                    stepLine("3. Chọn **Nhập từ Tệp**, sau đó tìm và chọn tệp **Egern.yaml** vừa lưu vào **Tệp** ở Bước 2.")
-                    stepLine("4. Tích chọn cấu hình **Egern.yaml** vừa nhập làm cấu hình đang sử dụng.")
-                    stepLine("5. Quay lại màn hình chính và **bật công tắc VPN** lên.")
-                    stepLine("6. Khi iPhone hiện thông báo yêu cầu thêm cấu hình VPN, nhấn **Cho phép (Allow)** và **nhập mật khẩu màn hình** iPhone để hoàn tất kết nối.")
+                    stepLine("2. Nhấn vào **biểu tượng dấu cộng (+)** ở **góc dưới cùng bên phải**, sau đó chọn **Nhập hồ sơ**.")
+                    stepLine("3. Tìm và chọn tệp **Egern.yaml** vừa lưu vào ứng dụng **Tệp** ở Bước 2.")
+                    stepLine("4. Trong danh sách hồ sơ, tích chọn **Egern.yaml** để đặt làm hồ sơ đang sử dụng.")
+                    stepLine("5. Chuyển sang tab **Phân tích**, nhấn nút **Bắt đầu** rồi làm theo hướng dẫn của ứng dụng (nhấn **Cho phép** thêm cấu hình VPN và nhập mật khẩu màn hình iPhone nếu được yêu cầu) để bật VPN.")
                 }
                 ShortcutActionRow(
                     title: "Mở ứng dụng Egern",
-                    subtitle: "Nhấn để chuyển nhanh sang Egern và nhập tệp cấu hình Egern.yaml",
+                    subtitle: "Nhấn để chuyển nhanh sang Egern và nhập hồ sơ Egern.yaml",
                     buttonTitle: "Mở", icon: "arrow.up.forward.app.fill", color: CSSTheme.secondary
                 ) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
