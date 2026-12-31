@@ -56,10 +56,12 @@ final class AppManager: ObservableObject, @unchecked Sendable
             .map { Set($0.keys) }
             .removeDuplicates()
             .receive(on: RunLoop.main)
-            .sink { bundleIDs in
+            .sink { trackingIDs in
                 for obj in DatabaseManager.shared.viewContext.registeredObjects {
                     guard let installedApp = obj as? InstalledApp else { continue }
-                    let isRefreshing = bundleIDs.contains(installedApp.bundleIdentifier)
+                    let resigned = installedApp.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let key = resigned.isEmpty ? installedApp.bundleIdentifier : resigned
+                    let isRefreshing = trackingIDs.contains(key)
                     if installedApp.isRefreshing != isRefreshing {
                         installedApp.isRefreshing = isRefreshing
                     }
@@ -90,7 +92,11 @@ final class AppManager: ObservableObject, @unchecked Sendable
                         continue
                     }
 
-                    guard app.isActive, !self.isActivelyManagingApp(withBundleID: app.bundleIdentifier) else { continue }
+                    let resigned = app.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trackingID = resigned.isEmpty ? app.bundleIdentifier : resigned
+                    guard app.isActive,
+                          !self.isActivelyManagingApp(withBundleID: trackingID),
+                          !self.isActivelyManagingApp(withBundleID: app.bundleIdentifier) else { continue }
 
                     let isDeclared = UTType(app.installedAppUTI)?.isDeclared ?? false
                     guard !isDeclared, !legacyApps.contains(app.bundleIdentifier) else { continue }
@@ -561,7 +567,7 @@ final class AppManager: ObservableObject, @unchecked Sendable
             return false
         }
 
-        debugLog("[AppManager] refresh() called for sorted apps: \(sortedApps.map { $0.bundleIdentifier })")
+        debugLog("[AppManager] refresh() called for sorted apps: \(sortedApps.map { self.trackingIdentifier(for: $0) })")
         let pipelineHandler = self.makePipelineHandler(presentingViewController: presentingViewController)
         
         let actualGroup: RefreshGroup
@@ -577,7 +583,10 @@ final class AppManager: ObservableObject, @unchecked Sendable
                 try await self.pipelineRunner.perform(sortedApps.map { .refresh($0) }, handler: pipelineHandler, group: actualGroup)
             } catch {
                 actualGroup.error = error
-                let results = Dictionary(uniqueKeysWithValues: sortedApps.map { ($0.bundleIdentifier, Result<InstalledApp, Error>.failure(error)) })
+                let results = Dictionary(
+                    sortedApps.map { (self.trackingIdentifier(for: $0), Result<InstalledApp, Error>.failure(error)) },
+                    uniquingKeysWith: { _, latest in latest }
+                )
                 actualGroup.completionHandler?(results)
             }
         }
@@ -764,29 +773,91 @@ extension AppManager: PipelineProgress, PipelineExecutionContext, PipelineErrorL
 
     
 
+    private func trackingIdentifier(for app: AppProtocol) -> String
+    {
+        if let installedApp = app as? InstalledApp
+        {
+            var identifier: String = ""
+            if let context = installedApp.managedObjectContext
+            {
+                context.performAndWait {
+                    let resigned = installedApp.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                    identifier = resigned.isEmpty ? installedApp.bundleIdentifier : resigned
+                }
+            }
+            else
+            {
+                let resigned = installedApp.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                identifier = resigned.isEmpty ? installedApp.bundleIdentifier : resigned
+            }
+            return identifier
+        }
+
+        if let managedObject = app as? NSManagedObject, let context = managedObject.managedObjectContext
+        {
+            var bundleID: String = ""
+            context.performAndWait {
+                bundleID = app.bundleIdentifier
+            }
+            return bundleID
+        }
+
+        return app.bundleIdentifier
+    }
+
+    private func originalBundleIdentifier(for app: AppProtocol) -> String
+    {
+        if let managedObject = app as? NSManagedObject, let context = managedObject.managedObjectContext
+        {
+            var bundleID: String = ""
+            context.performAndWait {
+                bundleID = app.bundleIdentifier
+            }
+            return bundleID
+        }
+
+        return app.bundleIdentifier
+    }
+
     func installationProgress(for app: AppProtocol) -> Progress?
     {
+        let trackingID = self.trackingIdentifier(for: app)
+        let bundleID = self.originalBundleIdentifier(for: app)
         return self.progressLock.withLock {
-            self.installationProgress[app.bundleIdentifier]
+            self.installationProgress[trackingID] ?? self.installationProgress[bundleID]
         }
     }
     
     func refreshProgress(for app: AppProtocol) -> Progress?
     {
+        let trackingID = self.trackingIdentifier(for: app)
+        let bundleID = self.originalBundleIdentifier(for: app)
         return self.progressLock.withLock {
-            let bundleID = app.bundleIdentifier
-            
-            guard let progress = self.refreshProgress[bundleID] ?? self.installationProgress[bundleID] else {
-                return nil
+            if let progress = self.refreshProgress[trackingID] {
+                guard !progress.isCancelled else {
+                    self.refreshProgress[trackingID] = nil
+                    return nil
+                }
+                return progress
             }
-            
-            guard !progress.isCancelled else {
-                self.refreshProgress[bundleID] = nil
-                self.installationProgress[bundleID] = nil
-                return nil
+
+            if let progress = self.installationProgress[trackingID] {
+                guard !progress.isCancelled else {
+                    self.installationProgress[trackingID] = nil
+                    return nil
+                }
+                return progress
             }
-            
-            return progress
+
+            if trackingID != bundleID, let progress = self.installationProgress[bundleID] {
+                guard !progress.isCancelled else {
+                    self.installationProgress[bundleID] = nil
+                    return nil
+                }
+                return progress
+            }
+
+            return nil
         }
     }
     
@@ -806,35 +877,35 @@ extension AppManager: PipelineProgress, PipelineExecutionContext, PipelineErrorL
     
     func progress(for operation: AppOperation) -> Progress?
     {
-        // Access outside critical section to avoid deadlock due to `bundleIdentifier` potentially calling performAndWait() on main thread.
-        let bundleID = operation.bundleIdentifier
+        // Access outside critical section to avoid deadlock due to `trackingIdentifier` potentially calling performAndWait() on main thread.
+        let trackingID = operation.trackingIdentifier
         
         return self.progressLock.withLock {
             switch operation
             {
             case .install, .update, .reinstall: 
-                return self.installationProgress[bundleID]
+                return self.installationProgress[trackingID]
             case .refresh, .activate, .deactivate, .deleteApp, .backup, .restore, .resign, .removeApp, .removeDeactivatedApp: 
-                return self.refreshProgress[bundleID]
+                return self.refreshProgress[trackingID]
             }
         }
     }
     
     func set(_ progress: Progress?, for operation: AppOperation)
     {
-        // Access outside critical section to avoid deadlock due to `bundleIdentifier` potentially calling performAndWait() on main thread.
-        let bundleID = operation.bundleIdentifier
+        // Access outside critical section to avoid deadlock due to `trackingIdentifier` potentially calling performAndWait() on main thread.
+        let trackingID = operation.trackingIdentifier
         let operationName = String(describing: operation.loggedErrorOperation)
 
         self.progressLock.withLock {
             switch operation
             {
             case .install, .update, .reinstall: 
-                self.installationProgress[bundleID] = progress
+                self.installationProgress[trackingID] = progress
             case .refresh, .activate, .deactivate, .deleteApp, .backup, .restore, .resign, .removeApp, .removeDeactivatedApp: 
-                self.refreshProgress[bundleID] = progress
+                self.refreshProgress[trackingID] = progress
             }
-            debugLog("[AppManager] setProgress: \(progress.map { "\($0)" } ?? "nil") for operation: .\(operationName), totalUnitCount: \(progress?.totalUnitCount ?? 0)")
+            debugLog("[AppManager] setProgress: \(progress.map { "\($0)" } ?? "nil") for operation: .\(operationName) (\(trackingID)), totalUnitCount: \(progress?.totalUnitCount ?? 0)")
         }
     }
     
