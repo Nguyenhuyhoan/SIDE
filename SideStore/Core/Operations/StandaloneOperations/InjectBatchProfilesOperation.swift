@@ -186,12 +186,16 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                        let existingApp = try? dbContext.existingObject(with: objectID) as? InstalledApp {
                         appToUpdate = existingApp
                     } else {
-                        let predicate = NSPredicate(
-                            format: "%K == %@ OR %K == %@",
-                            #keyPath(InstalledApp.bundleIdentifier), targetBundleID,
+                        let exactResignedPredicate = NSPredicate(
+                            format: "%K == %@",
                             #keyPath(InstalledApp.resignedBundleIdentifier), targetBundleID
                         )
-                        appToUpdate = InstalledApp.first(satisfying: predicate, in: dbContext)
+                        let fallbackPredicate = NSPredicate(
+                            format: "%K == %@",
+                            #keyPath(InstalledApp.bundleIdentifier), targetBundleID
+                        )
+                        appToUpdate = InstalledApp.first(satisfying: exactResignedPredicate, in: dbContext)
+                            ?? InstalledApp.first(satisfying: fallbackPredicate, in: dbContext)
                     }
 
                     if let installedApp = appToUpdate {
@@ -266,12 +270,16 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                let existing = try? dbContext.existingObject(with: objectID) as? InstalledApp {
                 app = existing
             } else {
-                let predicate = NSPredicate(
-                    format: "%K == %@ OR %K == %@",
-                    #keyPath(InstalledApp.bundleIdentifier), bundleID,
+                let exactResignedPredicate = NSPredicate(
+                    format: "%K == %@",
                     #keyPath(InstalledApp.resignedBundleIdentifier), bundleID
                 )
-                app = InstalledApp.first(satisfying: predicate, in: dbContext)
+                let fallbackPredicate = NSPredicate(
+                    format: "%K == %@",
+                    #keyPath(InstalledApp.bundleIdentifier), bundleID
+                )
+                app = InstalledApp.first(satisfying: exactResignedPredicate, in: dbContext)
+                    ?? InstalledApp.first(satisfying: fallbackPredicate, in: dbContext)
             }
             let rawName = (app?.value(forKey: "name") as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             return (rawName?.isEmpty == false) ? rawName : nil
