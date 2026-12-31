@@ -93,7 +93,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
                 try? fm.createDirectory(
                     at: dir,
                     withIntermediateDirectories: true,
-                    attributes: [.protectionKey: FileProtectionType.completeFileProtectionUntilFirstUserAuthentication]
+                    attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
                 )
             }
             return dir.appendingPathComponent("cellular_staged_batches.plist")
