@@ -68,12 +68,22 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
 
         do {
             if !didTurnOffAndReset {
-                resetRemotePairingPortResolveThrottle()
-                await minimuxer.network.refreshEndpoint()
-                let firstTimeout: TimeInterval = isAutomated
-                    ? OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 2.6, minimum: 1.4, reserveAfter: 3.5)
-                    : 3.5
-                var isReady = await CellularRefreshManager.shared.resetAndPrepareMinimuxer(timeout: firstTimeout)
+                var isReady = false
+                if self.skipCellularToggle {
+                    if (try? await fetchUDID(forceLive: true)) != nil {
+                        self.debugLog("[InjectBatchProfilesOperation] Minimuxer session already live; skipping redundant reset.")
+                        isReady = true
+                    }
+                }
+
+                if !isReady {
+                    resetRemotePairingPortResolveThrottle()
+                    await minimuxer.network.refreshEndpoint()
+                    let firstTimeout: TimeInterval = isAutomated
+                        ? OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 2.6, minimum: 1.4, reserveAfter: 3.5)
+                        : 3.5
+                    isReady = await CellularRefreshManager.shared.resetAndPrepareMinimuxer(timeout: firstTimeout)
+                }
 
                 if !isReady && (!isAutomated || OvernightRefreshBudgetClock.shared.hasAtLeast(4.2)) {
                     try Task.checkCancellation()
@@ -101,6 +111,7 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
 
             for batch in sortedBatches {
                 try Task.checkCancellation()
+                guard !batch.profiles.isEmpty else { continue }
                 self.debugLog("[InjectBatchProfilesOperation] Installing \(batch.profiles.count) profile(s) for \(batch.bundleID)...")
                 var mainProfile: ALTProvisioningProfile?
 
@@ -123,8 +134,8 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                             lastError = nil
                             break
                         } catch {
-                            if error is CancellationError {
-                                throw error
+                            if error is CancellationError || Task.isCancelled {
+                                throw CancellationError()
                             }
                             lastError = error
                             self.debugLog("[InjectBatchProfilesOperation] Attempt \(attempt)/\(maxAttempts) failed for \(batch.bundleID): \(error)")
