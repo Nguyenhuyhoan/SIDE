@@ -85,19 +85,26 @@ public final class CellularRefreshManager: @unchecked Sendable {
 
     private var stagedBatchesFileURL: URL {
         let fm = FileManager.default
-        if let cacheDir = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            if !fm.fileExists(atPath: cacheDir.path) {
+        let baseDir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fm.urls(for: .cachesDirectory, in: .userDomainMask).first
+        if let dir = baseDir {
+            if !fm.fileExists(atPath: dir.path) {
                 try? fm.createDirectory(
-                    at: cacheDir,
+                    at: dir,
                     withIntermediateDirectories: true,
                     attributes: [.protectionKey: FileProtectionType.none]
                 )
             } else {
-                try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: cacheDir.path)
+                try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: dir.path)
             }
-            return cacheDir.appendingPathComponent("cellular_staged_batches.json")
+            return dir.appendingPathComponent("cellular_staged_batches.plist")
         }
-        return fm.temporaryDirectory.appendingPathComponent("cellular_staged_batches.json")
+        return fm.temporaryDirectory.appendingPathComponent("cellular_staged_batches.plist")
+    }
+
+    private var legacyStagedBatchesFileURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("cellular_staged_batches.json")
     }
 
     public var hasRecentStagedBatches: Bool {
@@ -108,7 +115,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
         get {
             lock.withLock {
                 let now = Date().timeIntervalSince1970
-                let maxAge: TimeInterval = 300
+                let maxAge: TimeInterval = 600
 
                 if let mem = inMemoryStagedSnapshot {
                     if (now - mem.timestamp) <= maxAge {
@@ -118,26 +125,48 @@ public final class CellularRefreshManager: @unchecked Sendable {
                     }
                 }
 
-                let fileURL = stagedBatchesFileURL
-                try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: fileURL.path)
-                guard let data = try? Data(contentsOf: fileURL),
-                      let persisted = try? JSONDecoder().decode([PersistedProfileBatch].self, from: data),
-                      let first = persisted.first else {
-                    return []
+                let fm = FileManager.default
+                let primaryURL = stagedBatchesFileURL
+                var candidateURLs: [URL] = [primaryURL]
+                if let legacy = legacyStagedBatchesFileURL {
+                    candidateURLs.append(legacy)
                 }
-                guard (now - first.timestamp) <= maxAge else {
-                    try? FileManager.default.removeItem(at: fileURL)
-                    return []
+
+                for fileURL in candidateURLs {
+                    guard fm.fileExists(atPath: fileURL.path) else { continue }
+                    try? fm.setAttributes([.protectionKey: FileProtectionType.none], ofItemAtPath: fileURL.path)
+                    guard let data = try? Data(contentsOf: fileURL) else { continue }
+
+                    let decoded: [PersistedProfileBatch]? =
+                        (try? PropertyListDecoder().decode([PersistedProfileBatch].self, from: data))
+                        ?? (try? JSONDecoder().decode([PersistedProfileBatch].self, from: data))
+
+                    guard let persisted = decoded, let first = persisted.first else {
+                        try? fm.removeItem(at: fileURL)
+                        continue
+                    }
+                    guard (now - first.timestamp) <= maxAge else {
+                        try? fm.removeItem(at: fileURL)
+                        continue
+                    }
+
+                    let loaded = persisted.map {
+                        PendingProfileBatch(bundleID: $0.bundleID, profiles: $0.profiles, app: nil, certStatus: nil)
+                    }
+                    inMemoryStagedSnapshot = (batches: loaded, timestamp: first.timestamp)
+                    return loaded
                 }
-                return persisted.map {
-                    PendingProfileBatch(bundleID: $0.bundleID, profiles: $0.profiles, app: nil, certStatus: nil)
-                }
+
+                return []
             }
         }
         set {
             lock.withLock {
                 let fileURL = stagedBatchesFileURL
                 let fm = FileManager.default
+                if let legacy = legacyStagedBatchesFileURL {
+                    try? fm.removeItem(at: legacy)
+                }
                 if newValue.isEmpty {
                     inMemoryStagedSnapshot = nil
                     try? fm.removeItem(at: fileURL)
@@ -151,7 +180,9 @@ public final class CellularRefreshManager: @unchecked Sendable {
                     let persisted = cleanBatches.map {
                         PersistedProfileBatch(bundleID: $0.bundleID, profiles: $0.profiles, timestamp: now)
                     }
-                    if let data = try? JSONEncoder().encode(persisted) {
+                    let encoder = PropertyListEncoder()
+                    encoder.outputFormat = .binary
+                    if let data = try? encoder.encode(persisted) {
                         do {
                             try data.write(to: fileURL, options: [.atomic, .noFileProtection])
                         } catch {
@@ -345,8 +376,8 @@ public final class CellularRefreshManager: @unchecked Sendable {
         }
 
         let isAutomated = AutomatedExecutionScope.hasActiveAutomatedSession
-        let settleDelay: TimeInterval = isAutomated ? 0.15 : 0.25
-        let pollInterval: TimeInterval = isAutomated ? 0.25 : 0.4
+        let settleDelay: TimeInterval = isAutomated ? 0.08 : 0.25
+        let pollInterval: TimeInterval = isAutomated ? 0.15 : 0.4
 
         while !Task.isCancelled && Date() < deadline {
             await minimuxer.network.refreshEndpoint()
@@ -367,7 +398,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
         debugLog("[CellularRefreshManager] Resetting Minimuxer session for LocalDevVPN...")
         resetRemotePairingPortResolveThrottle()
         try? await minimuxerStop()
-        let stopCooldown: TimeInterval = AutomatedExecutionScope.hasActiveAutomatedSession ? 0.22 : 0.35
+        let stopCooldown: TimeInterval = AutomatedExecutionScope.hasActiveAutomatedSession ? 0.12 : 0.35
         await sleep(stopCooldown)
         guard !Task.isCancelled else { return false }
         return await waitForMinimuxerReady(timeout: timeout)
