@@ -1120,12 +1120,16 @@ private enum ShortcutRefreshAuditRecorder
         var matchedApp: InstalledApp?
         if let bundleID = info.failingBundleID, !bundleID.isEmpty
         {
-            let predicate = NSPredicate(
-                format: "%K == %@ OR %K == %@",
-                #keyPath(InstalledApp.bundleIdentifier), bundleID,
+            let exactResignedPredicate = NSPredicate(
+                format: "%K == %@",
                 #keyPath(InstalledApp.resignedBundleIdentifier), bundleID
             )
-            matchedApp = InstalledApp.first(satisfying: predicate, in: context)
+            let fallbackPredicate = NSPredicate(
+                format: "%K == %@",
+                #keyPath(InstalledApp.bundleIdentifier), bundleID
+            )
+            matchedApp = InstalledApp.first(satisfying: exactResignedPredicate, in: context)
+                ?? InstalledApp.first(satisfying: fallbackPredicate, in: context)
         }
 
         let sideStorePredicate = NSPredicate(
@@ -1367,6 +1371,11 @@ final class Stage1FastProfileHarvester: @unchecked Sendable
         let hasExtensions: Bool
         let fileURL: URL
         let recordedCertSerial: String?
+
+        var trackingIdentifier: String {
+            let resigned = self.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+            return resigned.isEmpty ? self.bundleIdentifier : resigned
+        }
     }
 
     private struct AppDownloadResult: Sendable
@@ -1678,14 +1687,15 @@ final class Stage1FastProfileHarvester: @unchecked Sendable
             }
 
             didVerifyLocalCert = true
-            harvestedByBundleID[firstItem.target.bundleIdentifier] = PendingProfileBatch(
-                bundleID: firstItem.target.bundleIdentifier,
+            let firstTrackingID = firstItem.target.trackingIdentifier
+            harvestedByBundleID[firstTrackingID] = PendingProfileBatch(
+                bundleID: firstTrackingID,
                 profiles: firstProfiles,
                 app: nil,
                 certStatus: nil
             )
-            orderedBundleIDs.append(firstItem.target.bundleIdentifier)
-            await onAppHarvested?(firstItem.target.bundleIdentifier)
+            orderedBundleIDs.append(firstTrackingID)
+            await onAppHarvested?(firstTrackingID)
             debugLog("[\(modeTag)] Probe #1 '\(firstItem.target.name)' + 0-req cert verify OK in \(self.formatElapsed(since: probeStart)).")
         } else {
             debugLog("[\(modeTag)] Probe #1 '\(firstItem.target.name)' failed (\(probeResult.failureReason ?? "invalid_profile")).")
@@ -1759,14 +1769,15 @@ final class Stage1FastProfileHarvester: @unchecked Sendable
                             }
                             didVerifyLocalCert = true
                         }
-                        harvestedByBundleID[result.target.bundleIdentifier] = PendingProfileBatch(
-                            bundleID: result.target.bundleIdentifier,
+                        let trackingID = result.target.trackingIdentifier
+                        harvestedByBundleID[trackingID] = PendingProfileBatch(
+                            bundleID: trackingID,
                             profiles: profiles,
                             app: nil,
                             certStatus: nil
                         )
-                        orderedBundleIDs.append(result.target.bundleIdentifier)
-                        await onAppHarvested?(result.target.bundleIdentifier)
+                        orderedBundleIDs.append(trackingID)
+                        await onAppHarvested?(trackingID)
                     } else {
                         debugLog("[\(modeTag)] App '\(result.target.name)' failed in fan-out: \(result.failureReason ?? "invalid_profile")")
                         fallbackTargets.append(result.target)
@@ -1842,7 +1853,7 @@ final class Stage1FastProfileHarvester: @unchecked Sendable
 
         let harvestedSet = Set(harvestedByBundleID.keys)
         var remainingFallbackIDs = fallbackTargets
-            .map { $0.bundleIdentifier }
+            .map { $0.trackingIdentifier }
             .filter { !harvestedSet.contains($0) }
         for missingID in missingDBBundleIDs where !harvestedSet.contains(missingID) && !remainingFallbackIDs.contains(missingID) {
             remainingFallbackIDs.append(missingID)
@@ -1913,12 +1924,16 @@ final class Stage1FastProfileHarvester: @unchecked Sendable
 
             for bundleID in filterBundleIDs {
                 guard seen.insert(bundleID).inserted else { continue }
-                let predicate = NSPredicate(
-                    format: "%K == %@ OR %K == %@",
-                    #keyPath(InstalledApp.bundleIdentifier), bundleID,
+                let exactResignedPredicate = NSPredicate(
+                    format: "%K == %@",
                     #keyPath(InstalledApp.resignedBundleIdentifier), bundleID
                 )
-                if let app = InstalledApp.first(satisfying: predicate, in: context) {
+                let fallbackPredicate = NSPredicate(
+                    format: "%K == %@",
+                    #keyPath(InstalledApp.bundleIdentifier), bundleID
+                )
+                if let app = InstalledApp.first(satisfying: exactResignedPredicate, in: context)
+                    ?? InstalledApp.first(satisfying: fallbackPredicate, in: context) {
                     resolved.append(Self.makeAppTarget(from: app))
                 } else {
                     missing.append(bundleID)
@@ -2712,12 +2727,21 @@ private extension RefreshAllAppsIntent
             if !rawBatches.isEmpty
             {
                 return rawBatches.map { batch in
-                    let predicate = NSPredicate(
-                        format: "%K == %@ OR %K == %@",
-                        #keyPath(InstalledApp.bundleIdentifier), batch.bundleID,
+                    let existingByObjectID: InstalledApp? = batch.app.flatMap {
+                        try? dbContext.existingObject(with: $0.objectID) as? InstalledApp
+                    }
+                    let exactResignedPredicate = NSPredicate(
+                        format: "%K == %@",
                         #keyPath(InstalledApp.resignedBundleIdentifier), batch.bundleID
                     )
-                    let resolvedApp = InstalledApp.first(satisfying: predicate, in: dbContext) ?? batch.app
+                    let fallbackPredicate = NSPredicate(
+                        format: "%K == %@",
+                        #keyPath(InstalledApp.bundleIdentifier), batch.bundleID
+                    )
+                    let resolvedApp = existingByObjectID
+                        ?? InstalledApp.first(satisfying: exactResignedPredicate, in: dbContext)
+                        ?? InstalledApp.first(satisfying: fallbackPredicate, in: dbContext)
+                        ?? batch.app
                     return PendingProfileBatch(
                         bundleID: batch.bundleID,
                         profiles: batch.profiles,
@@ -2729,12 +2753,16 @@ private extension RefreshAllAppsIntent
             else
             {
                 return fallbackItems.map { item in
-                    let predicate = NSPredicate(
-                        format: "%K == %@ OR %K == %@",
-                        #keyPath(InstalledApp.bundleIdentifier), item.bundleID,
+                    let exactResignedPredicate = NSPredicate(
+                        format: "%K == %@",
                         #keyPath(InstalledApp.resignedBundleIdentifier), item.bundleID
                     )
-                    let resolvedApp = InstalledApp.first(satisfying: predicate, in: dbContext)
+                    let fallbackPredicate = NSPredicate(
+                        format: "%K == %@",
+                        #keyPath(InstalledApp.bundleIdentifier), item.bundleID
+                    )
+                    let resolvedApp = InstalledApp.first(satisfying: exactResignedPredicate, in: dbContext)
+                        ?? InstalledApp.first(satisfying: fallbackPredicate, in: dbContext)
                     return PendingProfileBatch(
                         bundleID: item.bundleID,
                         profiles: item.profiles,
@@ -2767,7 +2795,7 @@ private extension RefreshAllAppsIntent
             {
                 await ShortcutRefreshAuditRecorder.recordStage2Success(stage1Timestamp: stage1Timestamp)
 
-                if let sideStoreApp = batches.first(where: { $0.bundleID == StoreApp.altstoreAppID || $0.bundleID.isAltStoreAppID })?.app
+                if let sideStoreApp = batches.first(where: { $0.app?.bundleIdentifier == StoreApp.altstoreAppID || $0.bundleID == StoreApp.altstoreAppID || $0.bundleID.isAltStoreAppID })?.app
                 {
                     do {
                         let notifContext = StandaloneOperationContext(steps: .scheduleExpirationWarningNotification, dbBackgroundContext: dbContext)
