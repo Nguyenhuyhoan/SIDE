@@ -67,25 +67,28 @@ final class PipelineExecutor: @unchecked Sendable {
                             progress: stepProgress
                         )
                         break
-                    } catch {
-                        if !Self.isCancellationError(error)
+                    } catch let stepError {
+                        if !Self.isCancellationError(stepError)
                             && !didRecoverExpiredSession
-                            && Self.isAppleSessionExpiredError(error)
+                            && Self.isAppleSessionExpiredError(stepError)
                             && OvernightRefreshBudgetClock.shared.hasAtLeast(6.0) {
                             didRecoverExpiredSession = true
                             debugLog("[PipelineExecutor] Detected expired Apple session at step .\(step); recovering session silently and retrying...")
                             do {
                                 _ = try await AuthManager.shared.recoverFromExpiredSession()
-                            } catch {
-                                debugLog("[PipelineExecutor] Silent session recovery failed (\(error)); aborting retry and throwing original session expired error immediately.")
-                                throw error
+                            } catch let recoveryError {
+                                debugLog("[PipelineExecutor] Silent session recovery failed (\(recoveryError)); aborting retry and throwing original session expired error immediately.")
+                                if Self.isCancellationError(recoveryError) {
+                                    throw recoveryError
+                                }
+                                throw stepError
                             }
                             context.prepareForStepRetry(step)
                             continue
-                        } else if !Self.isCancellationError(error)
+                        } else if !Self.isCancellationError(stepError)
                                     && transientRetryAttempt < maxTransientRetries
                                     && OvernightRefreshBudgetClock.shared.hasAtLeast(4.5)
-                                    && Self.isTransientWakeNetworkError(error, for: step) {
+                                    && Self.isTransientWakeNetworkError(stepError, for: step) {
                             transientRetryAttempt += 1
                             let delayNs: UInt64 = (transientRetryAttempt == 1) ? 350_000_000 : 600_000_000
                             debugLog("[PipelineExecutor] Transient Apple 4G/TCP drop at step .\(step) (attempt \(transientRetryAttempt)/\(maxTransientRetries)); retrying cleanly in \(Double(delayNs) / 1_000_000_000.0)s while keeping hot Anisette OTP...")
@@ -94,7 +97,7 @@ final class PipelineExecutor: @unchecked Sendable {
                             context.prepareForStepRetry(step)
                             continue
                         } else {
-                            throw error
+                            throw stepError
                         }
                     }
                 }
@@ -111,6 +114,7 @@ final class PipelineExecutor: @unchecked Sendable {
                     let isAppInactive = await MainActor.run { UIApplication.shared.applicationState != .active }
                     let isRunningInBackgroundOrShortcut = CellularRefreshManager.shared.isShortcutTwoStageMode
                         || CellularRefreshManager.shared.isActivelyInjectingInBackground
+                        || AutomatedExecutionScope.hasActiveAutomatedSession
                         || isAppInactive
                     
                     if isRunningInBackgroundOrShortcut {
@@ -899,6 +903,7 @@ extension PipelineExecutor {
         
         if CellularRefreshManager.shared.isShortcutTwoStageMode
             || CellularRefreshManager.shared.isActivelyInjectingInBackground
+            || AutomatedExecutionScope.hasActiveAutomatedSession
             || UIApplication.shared.applicationState != .active
         {
             debugLog("[PipelineExecutor] Skipping interactive error modal in background/Shortcut mode for step: \(stepName)")
@@ -914,7 +919,11 @@ extension PipelineExecutor {
             Self.releaseAlertPresentation()
         }
         
-        guard let topVC = Self.topViewController() else {
+        guard let topVC = Self.topViewController(),
+              topVC.viewIfLoaded?.window != nil,
+              !topVC.isBeingDismissed,
+              !topVC.isBeingPresented
+        else {
             return
         }
         
