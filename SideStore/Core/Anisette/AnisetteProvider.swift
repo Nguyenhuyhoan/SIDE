@@ -58,63 +58,6 @@ struct AnisettePreparedCandidate: @unchecked Sendable {
     }
 }
 
-private actor ParallelBulletCollector {
-    private var bullets: [AnisettePreparedCandidate] = []
-    private var completedCount: Int = 0
-    private let totalCount: Int
-    private let targetCount: Int
-    private var waitContinuation: CheckedContinuation<Void, Never>?
-    private var didRelease = false
-
-    init(totalCount: Int, targetCount: Int) {
-        self.totalCount = totalCount
-        self.targetCount = max(1, min(targetCount, max(1, totalCount)))
-    }
-
-    func record(_ candidate: AnisettePreparedCandidate?) {
-        completedCount += 1
-        if let candidate {
-            bullets.append(candidate)
-        }
-        if !didRelease, (completedCount >= totalCount || bullets.count >= targetCount) {
-            didRelease = true
-            let cont = waitContinuation
-            waitContinuation = nil
-            cont?.resume()
-        }
-    }
-
-    func waitUntilTargetOrAllDone() async {
-        if didRelease || completedCount >= totalCount || bullets.count >= targetCount {
-            return
-        }
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            if didRelease || completedCount >= totalCount || bullets.count >= targetCount {
-                cont.resume()
-            } else {
-                waitContinuation = cont
-            }
-        }
-    }
-
-    func forceRelease() {
-        didRelease = true
-        let cont = waitContinuation
-        waitContinuation = nil
-        cont?.resume()
-    }
-
-    func sortedCandidates(limit: Int) -> [AnisettePreparedCandidate] {
-        let sorted = bullets.sorted { a, b in
-            if a.isFreshProvision != b.isFreshProvision {
-                return !a.isFreshProvision
-            }
-            return a.rttMilliseconds < b.rttMilliseconds
-        }
-        return Array(sorted.prefix(limit))
-    }
-}
-
 private enum FastFailoverTimeoutError: LocalizedError {
     case primaryTimedOut(TimeInterval)
     case candidateTimedOut(String, TimeInterval)
@@ -410,20 +353,24 @@ private actor ActiveHedgedRaceSession {
         }
         defer { timeoutTask.cancel() }
 
-        return await withCheckedContinuation { (cont: CheckedContinuation<AnisettePreparedCandidate?, Never>) in
-            if self.isFinished || self.isCancelled {
-                cont.resume(returning: nil)
-                return
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<AnisettePreparedCandidate?, Never>) in
+                if Task.isCancelled || self.isFinished || self.isCancelled {
+                    cont.resume(returning: nil)
+                    return
+                }
+                if let idx = self.readyQueue.firstIndex(where: {
+                    let norm = AnisetteServersManager.normalizeServerURLString($0.candidate.serverURLString)
+                    return !excludedNorm.contains(norm)
+                }) {
+                    let hit = self.readyQueue.remove(at: idx).candidate
+                    cont.resume(returning: hit)
+                    return
+                }
+                self.waiters.append(Waiter(id: waiterID, excludedNorm: excludedNorm, continuation: cont))
             }
-            if let idx = self.readyQueue.firstIndex(where: {
-                let norm = AnisetteServersManager.normalizeServerURLString($0.candidate.serverURLString)
-                return !excludedNorm.contains(norm)
-            }) {
-                let hit = self.readyQueue.remove(at: idx).candidate
-                cont.resume(returning: hit)
-                return
-            }
-            self.waiters.append(Waiter(id: waiterID, excludedNorm: excludedNorm, continuation: cont))
+        } onCancel: {
+            Task { await self.expireWaiter(id: waiterID) }
         }
     }
 
@@ -468,181 +415,73 @@ public struct AnisetteFailoverExhaustedError: LocalizedError, Sendable {
 private actor SideSignSerialGate {
     static let shared = SideSignSerialGate()
 
-    private var isBusy = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private struct Waiter {
+        let id: UUID
+        let highPriority: Bool
+        let continuation: CheckedContinuation<Bool, Never>
+    }
 
-    private func acquire() async {
+    private var isBusy = false
+    private var waiters: [Waiter] = []
+
+    private func acquire(highPriority: Bool) async throws {
+        try Task.checkCancellation()
         if !isBusy {
             isBusy = true
             return
         }
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            if !isBusy {
-                isBusy = true
-                cont.resume()
-            } else {
-                waiters.append(cont)
+        let waiterID = UUID()
+        let acquired = await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                if Task.isCancelled {
+                    cont.resume(returning: false)
+                    return
+                }
+                if !isBusy {
+                    isBusy = true
+                    cont.resume(returning: true)
+                } else {
+                    let waiter = Waiter(id: waiterID, highPriority: highPriority, continuation: cont)
+                    if highPriority, let firstLowIdx = waiters.firstIndex(where: { !$0.highPriority }) {
+                        waiters.insert(waiter, at: firstLowIdx)
+                    } else {
+                        waiters.append(waiter)
+                    }
+                }
             }
+        } onCancel: {
+            Task { await self.cancelWaiter(id: waiterID) }
         }
+        if !acquired || Task.isCancelled {
+            if acquired {
+                release()
+            }
+            throw CancellationError()
+        }
+    }
+
+    private func cancelWaiter(id: UUID) {
+        guard let idx = waiters.firstIndex(where: { $0.id == id }) else { return }
+        let removed = waiters.remove(at: idx)
+        removed.continuation.resume(returning: false)
     }
 
     private func release() {
         if !waiters.isEmpty {
             let next = waiters.removeFirst()
-            next.resume()
+            next.continuation.resume(returning: true)
         } else {
             isBusy = false
         }
     }
 
-    func withExclusiveAccess<T: Sendable>(_ operation: @Sendable () async throws -> T) async rethrows -> T {
-        await acquire()
+    func withExclusiveAccess<T: Sendable>(
+        highPriority: Bool = false,
+        _ operation: @Sendable () async throws -> T
+    ) async throws -> T {
+        try await acquire(highPriority: highPriority)
         defer { release() }
         return try await operation()
-    }
-}
-
-private actor RollingBackupScout {
-    private var orderedBackups: [String]
-    private var started = false
-    private var winnerURLString: String?
-    private var scoutTask: Task<String?, Never>?
-
-    init(orderedBackups: [String]) {
-        self.orderedBackups = orderedBackups
-    }
-
-    func launchAfterDelay(nanoseconds: UInt64) {
-        guard !started, !orderedBackups.isEmpty else { return }
-        started = true
-        let candidates = orderedBackups
-        scoutTask = Task<String?, Never> {
-            if nanoseconds > 0 {
-                do {
-                    try await Task.sleep(nanoseconds: nanoseconds)
-                } catch {
-                    return nil
-                }
-            }
-            guard !Task.isCancelled else { return nil }
-            let found = await Self.sweepRollingWaves(candidates: candidates, waveSize: 3, waveTimeout: 0.95)
-            self.storeWinner(found)
-            return found
-        }
-    }
-
-    private func storeWinner(_ url: String?) {
-        if let url, winnerURLString == nil {
-            winnerURLString = url
-        }
-    }
-
-    func cancel() {
-        scoutTask?.cancel()
-        scoutTask = nil
-    }
-
-    func awaitBestBackup(maxAdditionalWait: TimeInterval = 0.85) async -> String? {
-        if let existing = winnerURLString {
-            return existing
-        }
-        if !started {
-            launchAfterDelay(nanoseconds: 0)
-        }
-        guard let task = scoutTask else { return nil }
-
-        let gate = SingleResumeGate<String?>()
-        let waitTask = Task<Void, Never> {
-            let res = await task.value
-            gate.resolve(.success(res))
-        }
-        let timerTask = Task<Void, Never> {
-            try? await Task.sleep(nanoseconds: UInt64(max(0.15, maxAdditionalWait) * 1_000_000_000))
-            gate.resolve(.success(nil))
-        }
-        let resolved = try? await withCheckedThrowingContinuation { (cont: CheckedContinuation<String?, Error>) in
-            gate.attach(cont)
-        }
-        waitTask.cancel()
-        timerTask.cancel()
-        return resolved ?? winnerURLString
-    }
-
-    private static func sweepRollingWaves(
-        candidates: [String],
-        waveSize: Int,
-        waveTimeout: TimeInterval
-    ) async -> String? {
-        guard !candidates.isEmpty else { return nil }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = waveTimeout
-        config.timeoutIntervalForResource = waveTimeout
-        config.waitsForConnectivity = false
-        config.httpMaximumConnectionsPerHost = 1
-        let session = URLSession(configuration: config)
-        defer { session.finishTasksAndInvalidate() }
-
-        var index = 0
-        let step = max(1, waveSize)
-        while index < candidates.count && !Task.isCancelled {
-            let end = min(candidates.count, index + step)
-            let wave = Array(candidates[index..<end])
-            if let winner = await probeWaveFirstV3Winner(wave: wave, session: session, timeout: waveTimeout) {
-                debugLog("[AnisetteProvider] Scout found live V3 backup '\(winner)' -> stopping further pings immediately!")
-                return winner
-            }
-            index = end
-        }
-        return nil
-    }
-
-    private static func probeWaveFirstV3Winner(
-        wave: [String],
-        session: URLSession,
-        timeout: TimeInterval
-    ) async -> String? {
-        guard !wave.isEmpty else { return nil }
-        return await withTaskGroup(of: String?.self) { group in
-            for raw in wave {
-                group.addTask {
-                    guard !Task.isCancelled else { return nil }
-                    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let cleanBase = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
-                    guard let v3URL = URL(string: cleanBase + "/v3/client_info") else { return nil }
-
-                    var req = URLRequest(url: v3URL)
-                    req.httpMethod = "GET"
-                    req.timeoutInterval = timeout
-                    req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-                    req.setValue("application/json", forHTTPHeaderField: "Accept")
-
-                    do {
-                        let (data, resp) = try await session.data(for: req)
-                        guard let http = resp as? HTTPURLResponse,
-                              (200...299).contains(http.statusCode),
-                              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                              (json["client_info"] != nil || json["user_agent"] != nil || json["X-Apple-I-MD"] != nil) else {
-                            return nil
-                        }
-                        if let rawInfo = json["client_info"] as? String,
-                           SignInClient(clientInfo: rawInfo, userAgent: "").usesAndroidADI {
-                            return nil
-                        }
-                        return trimmed
-                    } catch {
-                        return nil
-                    }
-                }
-            }
-
-            for await candidate in group {
-                if let valid = candidate {
-                    group.cancelAll()
-                    return valid
-                }
-            }
-            return nil
-        }
     }
 }
 
@@ -989,60 +828,17 @@ private actor AnisetteFetchCoordinator {
     }
 }
 
-private actor StaggerSignal {
-    private var opened = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    func open() {
-        guard !opened else { return }
-        opened = true
-        let current = waiters
-        waiters.removeAll()
-        for cont in current {
-            cont.resume()
-        }
-    }
-
-    func waitUntilOpened() async {
-        if opened || Task.isCancelled { return }
-        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            if opened {
-                cont.resume()
-            } else {
-                waiters.append(cont)
-            }
-        }
-    }
-}
-
-private actor RaceFailureTracker {
-    private let total: Int
-    private var failedCount = 0
-    private var lastError: Error?
-
-    init(total: Int) {
-        self.total = max(1, total)
-    }
-
-    func recordFailure(_ error: Error) -> Error? {
-        failedCount += 1
-        if !(error is CancellationError) || lastError == nil {
-            lastError = error
-        }
-        return failedCount >= total ? (lastError ?? error) : nil
-    }
-}
-
 enum AnisetteProvider {
-    private static let primaryUnattendedProvisionedTimeout: TimeInterval = 2.8
-    private static let primaryUnattendedColdProvisionTimeout: TimeInterval = 5.0
     private static let candidateUnattendedProvisionedTimeout: TimeInterval = 2.8
     private static let candidateUnattendedColdProvisionTimeout: TimeInterval = 5.0
-    private static let unattendedScoutDelayNanoseconds: UInt64 = 950_000_000
     private static let manualSingleServerTimeout: TimeInterval = 4.8
 
     static func invalidateHotCache() async {
         await AnisetteFetchCoordinator.shared.invalidateCache()
+    }
+
+    static func cancelActiveRaceSessions() async {
+        await AnisetteFetchCoordinator.shared.cancelAllRaceSessions()
     }
 
     static func isAlreadyFailoverHandledError(_ error: Error) -> Bool {
@@ -1567,150 +1363,6 @@ enum AnisetteProvider {
         return try await fetchRemoteVerifiedFailover(unattended: false, handler: handler)
     }
 
-    private static func fetchCandidateWithAdiRescue(
-        serverURL: URL,
-        timeout: TimeInterval,
-        isPrimary: Bool,
-        unattended: Bool,
-        strictV3Only: Bool,
-        handlerBox: UncheckedHandlerBox,
-        identitySnapshot: (identifier: UUID, adiBlob: Data?)
-    ) async throws -> AnisettePreparedCandidate {
-        let start = CFAbsoluteTimeGetCurrent()
-        do {
-            let result = try await fetchSingleServerWithHardTimeout(
-                serverURL: serverURL,
-                timeout: timeout,
-                isPrimary: isPrimary,
-                unattended: unattended,
-                strictV3Only: strictV3Only,
-                handlerBox: handlerBox,
-                identityOverride: identitySnapshot
-            )
-            let rtt = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
-            return AnisettePreparedCandidate(
-                serverURL: result.serverURL,
-                data: result.data,
-                identityIdentifier: identitySnapshot.identifier,
-                newAdiBlob: result.newAdiBlob,
-                isFreshProvision: false,
-                rttMilliseconds: rtt
-            )
-        } catch {
-            if isAdiProvisionError(error), !Task.isCancelled {
-                let elapsed = CFAbsoluteTimeGetCurrent() - start
-                let rescueTimeout = max(1.5, timeout - elapsed + 0.6)
-                let freshID = UUID()
-                let rescued = try await fetchSingleServerWithHardTimeout(
-                    serverURL: serverURL,
-                    timeout: rescueTimeout,
-                    isPrimary: isPrimary,
-                    unattended: unattended,
-                    strictV3Only: strictV3Only,
-                    handlerBox: handlerBox,
-                    identityOverride: (freshID, nil)
-                )
-                let totalRtt = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
-                return AnisettePreparedCandidate(
-                    serverURL: rescued.serverURL,
-                    data: rescued.data,
-                    identityIdentifier: freshID,
-                    newAdiBlob: rescued.newAdiBlob,
-                    isFreshProvision: true,
-                    rttMilliseconds: totalRtt
-                )
-            }
-            throw error
-        }
-    }
-
-    private static func fetchStaggeredDirectOTPRace(
-        raceURLs: [URL],
-        primaryNormalized: String,
-        staggerDelay: TimeInterval,
-        primaryTimeout: TimeInterval,
-        backupTimeout: TimeInterval,
-        handlerBox: UncheckedHandlerBox,
-        identitySnapshot: (identifier: UUID, adiBlob: Data?)
-    ) async throws -> AnisettePreparedCandidate {
-        try Task.checkCancellation()
-        let raceGate = SingleResumeGate<AnisettePreparedCandidate>()
-        let staggerSignal = StaggerSignal()
-        let failureTracker = RaceFailureTracker(total: raceURLs.count)
-
-        let timerTask = Task<Void, Never> {
-            guard raceURLs.count > 1 else { return }
-            try? await Task.sleep(nanoseconds: UInt64(staggerDelay * 1_000_000_000))
-            await staggerSignal.open()
-        }
-
-        let workerTasks: [Task<Void, Never>] = raceURLs.enumerated().map { index, url in
-            Task<Void, Never> {
-                if index > 0 {
-                    await staggerSignal.waitUntilOpened()
-                }
-                guard !Task.isCancelled else {
-                    if let finalErr = await failureTracker.recordFailure(CancellationError()) {
-                        raceGate.resolve(.failure(finalErr))
-                    }
-                    return
-                }
-
-                let norm = AnisetteServersManager.normalizeServerURLString(url.absoluteString)
-                let isPrimaryCandidate = (!primaryNormalized.isEmpty && norm == primaryNormalized)
-                let timeout = isPrimaryCandidate ? primaryTimeout : backupTimeout
-
-                do {
-                    let candidate = try await fetchCandidateWithAdiRescue(
-                        serverURL: url,
-                        timeout: timeout,
-                        isPrimary: isPrimaryCandidate,
-                        unattended: true,
-                        strictV3Only: !isPrimaryCandidate,
-                        handlerBox: handlerBox,
-                        identitySnapshot: identitySnapshot
-                    )
-                    raceGate.resolve(.success(candidate))
-                    await staggerSignal.open()
-                } catch {
-                    if index == 0 {
-                        await staggerSignal.open()
-                    }
-                    if !Task.isCancelled {
-                        let nsErr = error as NSError
-                        let isCancelledURL = (nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled)
-                        if !isCancelledURL {
-                            let ttl: CFAbsoluteTime? = (error is FastFailoverTimeoutError) ? 120 : nil
-                            await AnisetteBadServerQuarantine.shared.markFailed(url.absoluteString, ttl: ttl)
-                        }
-                    }
-                    if let finalErr = await failureTracker.recordFailure(error) {
-                        raceGate.resolve(.failure(finalErr))
-                    }
-                }
-            }
-        }
-
-        return try await withTaskCancellationHandler {
-            let winner = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<AnisettePreparedCandidate, Error>) in
-                raceGate.attach(cont)
-            }
-            timerTask.cancel()
-            Task { await staggerSignal.open() }
-            for task in workerTasks {
-                task.cancel()
-            }
-            return winner
-        } onCancel: {
-            raceGate.resolve(.failure(CancellationError()))
-            timerTask.cancel()
-            Task { await staggerSignal.open() }
-            for task in workerTasks {
-                task.cancel()
-            }
-        }
-    }
-
     private static func fetchRemoteVerifiedFailover(
         unattended: Bool,
         handler: AnisetteServerHandler?
@@ -2087,11 +1739,14 @@ enum AnisetteProvider {
                             AnisetteConfigManager.shared.saveCachedV3ClientMeta(meta, forServerURL: trimmed)
                             detectedClientMeta = meta
                             break
+                        } else if json["X-Apple-I-MD"] != nil {
+                            AnisetteConfigManager.shared.markServerCurrentlyLegacyV1(forServerURL: trimmed)
+                            return nil
                         }
                     }
 
-                    // Nếu trả 404/405/400 trên /v3/client_info -> Đang là V1: Xếp xuống cuối (900ms), KHÔNG khai tử để mai mốt lên V3 tự chạy!
-                    if http.statusCode == 404 || http.statusCode == 405 || http.statusCode == 400 || (200...299).contains(http.statusCode) {
+                    // Chỉ đánh dấu Legacy V1 khi gặp 404/405 (tránh phạt nhầm trang HTML 200 của Captive Portal / Cloudflare)
+                    if http.statusCode == 404 || http.statusCode == 405 {
                         AnisetteConfigManager.shared.markServerCurrentlyLegacyV1(forServerURL: trimmed)
                         return nil
                     }
@@ -2370,8 +2025,11 @@ enum AnisetteProvider {
         let existingBlob = identityOverride.adiBlob
         let headers = await AnisetteConfigManager.shared.makeRequestHeaders()
 
-        return try await SideSignSerialGate.shared.withExclusiveAccess {
+        return try await SideSignSerialGate.shared.withExclusiveAccess(highPriority: existingBlob != nil) {
             try Task.checkCancellation()
+            if unattended && !OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) {
+                throw CancellationError()
+            }
             let gate = SingleResumeGate<SingleServerFetchResult>()
 
             let workerTask = Task<Void, Never> {
