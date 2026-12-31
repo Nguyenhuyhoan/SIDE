@@ -1321,8 +1321,8 @@ private enum ShortcutRefreshAuditRecorder
 }
 
 
-@available(iOS 17.0, tvOS 17.0, *)
-private final class Stage1FastProfileHarvester: @unchecked Sendable
+@available(iOS 16, tvOS 16, *)
+final class Stage1FastProfileHarvester: @unchecked Sendable
 {
     static let shared = Stage1FastProfileHarvester()
 
@@ -1331,6 +1331,24 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
         case completed(batches: [PendingProfileBatch], totalCount: Int, partialCommit: Bool, elapsedSeconds: TimeInterval)
         case noActiveApps
         case requiresFullFallback(reason: String)
+    }
+
+    struct ManualHarvestOutcome: @unchecked Sendable
+    {
+        let batches: [PendingProfileBatch]
+        let fallbackBundleIDs: [String]
+        let requiresFullFallbackReason: String?
+        let elapsedSeconds: TimeInterval
+    }
+
+    private struct InternalHarvestResult: @unchecked Sendable
+    {
+        let batches: [PendingProfileBatch]
+        let totalCount: Int
+        let fallbackBundleIDs: [String]
+        let noActiveApps: Bool
+        let requiresFullFallbackReason: String?
+        let elapsedSeconds: TimeInterval
     }
 
     private struct UncheckedBox<Value>: @unchecked Sendable
@@ -1356,6 +1374,8 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
         let target: AppTarget
         let profiles: [Data]?
         let failureReason: String?
+        let isAnisetteRejection: Bool
+        let isSessionExpired: Bool
     }
 
     private enum CertVerifyOutcome
@@ -1383,15 +1403,102 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
 
     func harvestAllActiveApps() async -> HarvestOutcome
     {
-        let totalStart = CFAbsoluteTimeGetCurrent()
-        debugLog("[Stage1Fast] Starting fast parallel Stage 1 profile harvest...")
-
-        let targets = await self.loadActiveAppTargets()
-        guard !targets.isEmpty else {
-            debugLog("[Stage1Fast] No active apps found.")
+        let result = await self.executeHarvest(
+            filterBundleIDs: nil,
+            enforceBudget: true,
+            allowAutoSurgicalFallback: true,
+            onAuthReady: nil,
+            onAppHarvested: nil
+        )
+        if result.noActiveApps {
             return .noActiveApps
         }
-        debugLog("[Stage1Fast] Loaded \(targets.count) active app(s) in \(self.formatElapsed(since: totalStart)).")
+        if let reason = result.requiresFullFallbackReason {
+            return .requiresFullFallback(reason: reason)
+        }
+        let isPartial = result.batches.count < result.totalCount
+        return .completed(
+            batches: result.batches,
+            totalCount: result.totalCount,
+            partialCommit: isPartial,
+            elapsedSeconds: result.elapsedSeconds
+        )
+    }
+
+    func harvestForManualRefresh(
+        bundleIdentifiers: [String],
+        onAuthReady: (@Sendable () async -> Void)? = nil,
+        onAppHarvested: (@Sendable (_ bundleID: String) async -> Void)? = nil
+    ) async -> ManualHarvestOutcome
+    {
+        let result = await self.executeHarvest(
+            filterBundleIDs: bundleIdentifiers,
+            enforceBudget: false,
+            allowAutoSurgicalFallback: false,
+            onAuthReady: onAuthReady,
+            onAppHarvested: onAppHarvested
+        )
+        return ManualHarvestOutcome(
+            batches: result.batches,
+            fallbackBundleIDs: result.fallbackBundleIDs,
+            requiresFullFallbackReason: result.requiresFullFallbackReason,
+            elapsedSeconds: result.elapsedSeconds
+        )
+    }
+
+    private func executeHarvest(
+        filterBundleIDs: [String]?,
+        enforceBudget: Bool,
+        allowAutoSurgicalFallback: Bool,
+        onAuthReady: (@Sendable () async -> Void)?,
+        onAppHarvested: (@Sendable (_ bundleID: String) async -> Void)?
+    ) async -> InternalHarvestResult
+    {
+        let totalStart = CFAbsoluteTimeGetCurrent()
+        let modeTag = enforceBudget ? "Stage1Fast" : "ManualFastRefresh"
+        debugLog("[\(modeTag)] Starting fast parallel profile harvest...")
+
+        let loaded = await self.loadTargets(filterBundleIDs: filterBundleIDs)
+        let targets = loaded.targets
+        let missingDBBundleIDs = loaded.missingBundleIDs
+
+        if targets.isEmpty {
+            if filterBundleIDs == nil {
+                debugLog("[\(modeTag)] No active apps found.")
+                return InternalHarvestResult(
+                    batches: [],
+                    totalCount: 0,
+                    fallbackBundleIDs: [],
+                    noActiveApps: true,
+                    requiresFullFallbackReason: nil,
+                    elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+                )
+            } else {
+                debugLog("[\(modeTag)] None of the requested bundleIDs exist in DB -> full fallback.")
+                return InternalHarvestResult(
+                    batches: [],
+                    totalCount: filterBundleIDs?.count ?? 0,
+                    fallbackBundleIDs: missingDBBundleIDs,
+                    noActiveApps: false,
+                    requiresFullFallbackReason: "no_db_targets_found",
+                    elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+                )
+            }
+        }
+        debugLog("[\(modeTag)] Loaded \(targets.count) target app(s) in \(self.formatElapsed(since: totalStart)).")
+
+        let localCertInfo = self.loadLocalActiveCertificateInfo()
+        if !enforceBudget && localCertInfo.derData == nil && Self.normalizeSerial(localCertInfo.serial).isEmpty {
+            debugLog("[\(modeTag)] No local active certificate found -> delegating to full pipeline.")
+            return InternalHarvestResult(
+                batches: [],
+                totalCount: targets.count + missingDBBundleIDs.count,
+                fallbackBundleIDs: [],
+                noActiveApps: false,
+                requiresFullFallbackReason: "no_local_active_certificate",
+                elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+            )
+        }
 
         let authStart = CFAbsoluteTimeGetCurrent()
         let team: ALTTeam
@@ -1403,14 +1510,14 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
             session = try await AuthManager.shared.getAuthenticatedSession()
 
             do {
-                appIDs = try await self.fetchAppIDsBounded(team: team, session: session)
+                appIDs = try await self.fetchAppIDsBounded(team: team, session: session, enforceBudget: enforceBudget)
             } catch {
                 if Self.isLikelyExpiredSessionError(error),
-                   OvernightRefreshBudgetClock.shared.hasAtLeast(6.0)
+                   self.hasBudget(atLeast: 6.0, enforceBudget: enforceBudget)
                 {
-                    debugLog("[Stage1Fast] fetchAppIDs hit session error (\(error.localizedDescription)). Recovering session once...")
+                    debugLog("[\(modeTag)] fetchAppIDs hit session error (\(error.localizedDescription)). Recovering session once...")
                     session = try await AuthManager.shared.recoverFromExpiredSession()
-                    appIDs = try await self.fetchAppIDsBounded(team: team, session: session)
+                    appIDs = try await self.fetchAppIDsBounded(team: team, session: session, enforceBudget: enforceBudget)
                 }
                 else
                 {
@@ -1418,11 +1525,19 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                 }
             }
         } catch {
-            debugLog("[Stage1Fast] Auth/fetchAppIDs failed (\(error.localizedDescription)) -> delegating to full fallback.")
-            return .requiresFullFallback(reason: "auth_or_appids_failed: \(error.localizedDescription)")
+            debugLog("[\(modeTag)] Auth/fetchAppIDs failed (\(error.localizedDescription)) -> delegating to full fallback.")
+            return InternalHarvestResult(
+                batches: [],
+                totalCount: targets.count + missingDBBundleIDs.count,
+                fallbackBundleIDs: [],
+                noActiveApps: false,
+                requiresFullFallbackReason: "auth_or_appids_failed: \(error.localizedDescription)",
+                elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+            )
         }
 
-        debugLog("[Stage1Fast] Auth + fetchAppIDs (\(appIDs.count) portal AppIDs) completed in \(self.formatElapsed(since: authStart)).")
+        debugLog("[\(modeTag)] Auth + fetchAppIDs (\(appIDs.count) portal AppIDs) completed in \(self.formatElapsed(since: authStart)).")
+        await onAuthReady?()
 
         var appIDByExact: [String: ALTAppID] = [:]
         var appIDByLower: [String: ALTAppID] = [:]
@@ -1432,15 +1547,26 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
         }
 
         let deviceType = await MainActor.run { DeveloperPortalProxy.currentDeviceType }
-        let localCertInfo = self.loadLocalActiveCertificateInfo()
 
         var downloadable: [(target: AppTarget, portalAppIDs: [ALTAppID])] = []
         var fallbackTargets: [AppTarget] = []
 
         for target in targets {
+            if !enforceBudget,
+               let localSerial = localCertInfo.serial,
+               let recordedSerial = target.recordedCertSerial,
+               !Self.normalizeSerial(localSerial).isEmpty,
+               !Self.normalizeSerial(recordedSerial).isEmpty,
+               Self.normalizeSerial(localSerial) != Self.normalizeSerial(recordedSerial)
+            {
+                debugLog("[\(modeTag)] Recorded cert serial differs from active cert for '\(target.name)' -> queued for surgical fallback.")
+                fallbackTargets.append(target)
+                continue
+            }
+
             guard let mainAppID = appIDByExact[target.resignedBundleIdentifier]
                 ?? appIDByLower[target.resignedBundleIdentifier.lowercased()] else {
-                debugLog("[Stage1Fast] Missing portal AppID for '\(target.name)' (\(target.resignedBundleIdentifier)) -> queued for surgical fallback.")
+                debugLog("[\(modeTag)] Missing portal AppID for '\(target.name)' (\(target.resignedBundleIdentifier)) -> queued for surgical fallback.")
                 fallbackTargets.append(target)
                 continue
             }
@@ -1460,11 +1586,11 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                     if allFound {
                         downloadable.append((target, resolvedIDs))
                     } else {
-                        debugLog("[Stage1Fast] Extension AppID missing on portal for '\(target.name)' -> queued for surgical fallback.")
+                        debugLog("[\(modeTag)] Extension AppID missing on portal for '\(target.name)' -> queued for surgical fallback.")
                         fallbackTargets.append(target)
                     }
                 } else {
-                    debugLog("[Stage1Fast] Could not read extension plists for '\(target.name)' -> queued for surgical fallback.")
+                    debugLog("[\(modeTag)] Could not read extension plists for '\(target.name)' -> queued for surgical fallback.")
                     fallbackTargets.append(target)
                 }
             } else {
@@ -1473,8 +1599,15 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
         }
 
         guard let firstItem = downloadable.first else {
-            debugLog("[Stage1Fast] No matching portal AppIDs found -> full fallback.")
-            return .requiresFullFallback(reason: "no_matching_portal_appids")
+            debugLog("[\(modeTag)] No matching portal AppIDs found -> full fallback.")
+            return InternalHarvestResult(
+                batches: [],
+                totalCount: targets.count + missingDBBundleIDs.count,
+                fallbackBundleIDs: [],
+                noActiveApps: false,
+                requiresFullFallbackReason: "no_matching_portal_appids",
+                elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+            )
         }
 
         let probeStart = CFAbsoluteTimeGetCurrent()
@@ -1488,15 +1621,15 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
             deviceType: deviceType,
             team: team,
             session: session,
-            allowRetry: true
+            allowRetry: true,
+            enforceBudget: enforceBudget
         )
 
         if probeResult.profiles == nil,
-           let reason = probeResult.failureReason,
-           Self.isLikelyExpiredSessionText(reason),
-           OvernightRefreshBudgetClock.shared.hasAtLeast(6.0)
+           (probeResult.isSessionExpired || Self.isLikelyExpiredSessionText(probeResult.failureReason ?? "")),
+           self.hasBudget(atLeast: 6.0, enforceBudget: enforceBudget)
         {
-            debugLog("[Stage1Fast] Probe #1 hit session error. Recovering session...")
+            debugLog("[\(modeTag)] Probe #1 hit session error. Recovering session...")
             if let freshSession = try? await AuthManager.shared.recoverFromExpiredSession() {
                 session = freshSession
                 probeResult = await self.downloadProfilesForTarget(
@@ -1505,20 +1638,43 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                     deviceType: deviceType,
                     team: team,
                     session: session,
-                    allowRetry: true
+                    allowRetry: true,
+                    enforceBudget: enforceBudget
                 )
             }
         }
 
-        if let firstProfiles = probeResult.profiles, let mainProfileData = firstProfiles.first {
+        if probeResult.profiles == nil && probeResult.isAnisetteRejection {
+            debugLog("[\(modeTag)] Probe #1 hit Apple Anisette rejection -> delegating to full 3-phase failover.")
+            return InternalHarvestResult(
+                batches: [],
+                totalCount: targets.count + missingDBBundleIDs.count,
+                fallbackBundleIDs: [],
+                noActiveApps: false,
+                requiresFullFallbackReason: "anisette_rejection_on_probe",
+                elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+            )
+        }
+
+        if let firstProfiles = probeResult.profiles,
+           let mainProfileData = firstProfiles.first,
+           Self.extractEmbeddedPlist(from: mainProfileData) != nil
+        {
             let certCheck = self.verifyCertificateMatchesLocal(
                 mobileProvisionData: mainProfileData,
                 localDerData: localCertInfo.derData,
                 localSerial: localCertInfo.serial ?? firstItem.target.recordedCertSerial
             )
             if case .mismatch(let detail) = certCheck {
-                debugLog("[Stage1Fast] Certificate mismatch detected on Probe #1 (\(detail)) -> delegating to full cert recovery.")
-                return .requiresFullFallback(reason: "certificate_mismatch: \(detail)")
+                debugLog("[\(modeTag)] Certificate mismatch detected on Probe #1 (\(detail)) -> delegating to full cert recovery.")
+                return InternalHarvestResult(
+                    batches: [],
+                    totalCount: targets.count + missingDBBundleIDs.count,
+                    fallbackBundleIDs: [],
+                    noActiveApps: false,
+                    requiresFullFallbackReason: "certificate_mismatch: \(detail)",
+                    elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+                )
             }
 
             didVerifyLocalCert = true
@@ -1529,9 +1685,10 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                 certStatus: nil
             )
             orderedBundleIDs.append(firstItem.target.bundleIdentifier)
-            debugLog("[Stage1Fast] Probe #1 '\(firstItem.target.name)' + 0-req cert verify OK in \(self.formatElapsed(since: probeStart)).")
+            await onAppHarvested?(firstItem.target.bundleIdentifier)
+            debugLog("[\(modeTag)] Probe #1 '\(firstItem.target.name)' + 0-req cert verify OK in \(self.formatElapsed(since: probeStart)).")
         } else {
-            debugLog("[Stage1Fast] Probe #1 '\(firstItem.target.name)' failed (\(probeResult.failureReason ?? "unknown")).")
+            debugLog("[\(modeTag)] Probe #1 '\(firstItem.target.name)' failed (\(probeResult.failureReason ?? "invalid_profile")).")
             fallbackTargets.append(firstItem.target)
         }
 
@@ -1551,7 +1708,7 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                 let limit = min(self.maxConcurrentDownloads, queued.count)
 
                 while nextIndex < limit {
-                    guard !Task.isCancelled, OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) else {
+                    guard !Task.isCancelled, self.hasBudget(atLeast: 2.2, enforceBudget: enforceBudget) else {
                         hitBudgetCutoff = true
                         break
                     }
@@ -1564,7 +1721,13 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                             try? await Task.sleep(nanoseconds: UInt64(staggerIndex) * self.spawnStaggerNanoseconds)
                         }
                         guard !Task.isCancelled else {
-                            return AppDownloadResult(target: entry.target, profiles: nil, failureReason: "cancelled")
+                            return AppDownloadResult(
+                                target: entry.target,
+                                profiles: nil,
+                                failureReason: "cancelled",
+                                isAnisetteRejection: false,
+                                isSessionExpired: false
+                            )
                         }
                         return await self.downloadProfilesForTarget(
                             target: entry.target,
@@ -1572,14 +1735,18 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                             deviceType: deviceTypeBox.value,
                             team: teamBox.value,
                             session: sessionBox.value,
-                            allowRetry: true
+                            allowRetry: true,
+                            enforceBudget: enforceBudget
                         )
                     }
                 }
 
                 while let result = await group.next() {
-                    if let profiles = result.profiles, !profiles.isEmpty {
-                        if !didVerifyLocalCert, let mainProfileData = profiles.first {
+                    if let profiles = result.profiles,
+                       let mainProfileData = profiles.first,
+                       Self.extractEmbeddedPlist(from: mainProfileData) != nil
+                    {
+                        if !didVerifyLocalCert {
                             let certCheck = self.verifyCertificateMatchesLocal(
                                 mobileProvisionData: mainProfileData,
                                 localDerData: localCertInfo.derData,
@@ -1599,18 +1766,25 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                             certStatus: nil
                         )
                         orderedBundleIDs.append(result.target.bundleIdentifier)
+                        await onAppHarvested?(result.target.bundleIdentifier)
                     } else {
-                        debugLog("[Stage1Fast] App '\(result.target.name)' failed in fan-out: \(result.failureReason ?? "unknown")")
+                        debugLog("[\(modeTag)] App '\(result.target.name)' failed in fan-out: \(result.failureReason ?? "invalid_profile")")
                         fallbackTargets.append(result.target)
                     }
 
                     if nextIndex < queued.count {
-                        if !Task.isCancelled && OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) {
+                        if !Task.isCancelled && self.hasBudget(atLeast: 2.2, enforceBudget: enforceBudget) {
                             let entry = queued[nextIndex]
                             nextIndex += 1
                             group.addTask {
                                 guard !Task.isCancelled else {
-                                    return AppDownloadResult(target: entry.target, profiles: nil, failureReason: "cancelled")
+                                    return AppDownloadResult(
+                                        target: entry.target,
+                                        profiles: nil,
+                                        failureReason: "cancelled",
+                                        isAnisetteRejection: false,
+                                        isSessionExpired: false
+                                    )
                                 }
                                 return await self.downloadProfilesForTarget(
                                     target: entry.target,
@@ -1618,7 +1792,8 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                                     deviceType: deviceTypeBox.value,
                                     team: teamBox.value,
                                     session: sessionBox.value,
-                                    allowRetry: true
+                                    allowRetry: true,
+                                    enforceBudget: enforceBudget
                                 )
                             }
                         } else {
@@ -1629,19 +1804,33 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
             }
 
             if let mismatchDetail = certMismatchReason {
-                debugLog("[Stage1Fast] Certificate mismatch detected during fan-out (\(mismatchDetail)) -> delegating to full cert recovery.")
-                return .requiresFullFallback(reason: "certificate_mismatch: \(mismatchDetail)")
+                debugLog("[\(modeTag)] Certificate mismatch detected during fan-out (\(mismatchDetail)) -> delegating to full cert recovery.")
+                return InternalHarvestResult(
+                    batches: [],
+                    totalCount: targets.count + missingDBBundleIDs.count,
+                    fallbackBundleIDs: [],
+                    noActiveApps: false,
+                    requiresFullFallbackReason: "certificate_mismatch: \(mismatchDetail)",
+                    elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+                )
             }
 
-            debugLog("[Stage1Fast] Parallel fan-out finished \(harvestedByBundleID.count)/\(targets.count) app(s) in \(self.formatElapsed(since: fanoutStart)) (budgetCutoff=\(hitBudgetCutoff)).")
+            debugLog("[\(modeTag)] Parallel fan-out finished \(harvestedByBundleID.count)/\(targets.count) app(s) in \(self.formatElapsed(since: fanoutStart)) (budgetCutoff=\(hitBudgetCutoff)).")
         }
 
         if harvestedByBundleID.isEmpty {
-            return .requiresFullFallback(reason: "zero_profiles_harvested")
+            return InternalHarvestResult(
+                batches: [],
+                totalCount: targets.count + missingDBBundleIDs.count,
+                fallbackBundleIDs: [],
+                noActiveApps: false,
+                requiresFullFallbackReason: "zero_profiles_harvested",
+                elapsedSeconds: CFAbsoluteTimeGetCurrent() - totalStart
+            )
         }
 
-        if !Task.isCancelled && !fallbackTargets.isEmpty && !hitBudgetCutoff && OvernightRefreshBudgetClock.shared.hasAtLeast(6.5) {
-            debugLog("[Stage1Fast] Running surgical fallback for \(fallbackTargets.count) remaining app(s)...")
+        if allowAutoSurgicalFallback && !Task.isCancelled && !fallbackTargets.isEmpty && !hitBudgetCutoff && self.hasBudget(atLeast: 6.5, enforceBudget: enforceBudget) {
+            debugLog("[\(modeTag)] Running surgical fallback for \(fallbackTargets.count) remaining app(s)...")
             let recovered = await self.runSurgicalFallback(for: fallbackTargets)
             for batch in recovered {
                 if harvestedByBundleID[batch.bundleID] == nil {
@@ -1651,36 +1840,92 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
             }
         }
 
+        let harvestedSet = Set(harvestedByBundleID.keys)
+        var remainingFallbackIDs = fallbackTargets
+            .map { $0.bundleIdentifier }
+            .filter { !harvestedSet.contains($0) }
+        for missingID in missingDBBundleIDs where !harvestedSet.contains(missingID) && !remainingFallbackIDs.contains(missingID) {
+            remainingFallbackIDs.append(missingID)
+        }
+
         let finalBatches = orderedBundleIDs.compactMap { harvestedByBundleID[$0] }
         let elapsed = CFAbsoluteTimeGetCurrent() - totalStart
-        let isPartial = finalBatches.count < targets.count
-        debugLog("[Stage1Fast] DONE: \(finalBatches.count)/\(targets.count) apps harvested in \(String(format: "%.2fs", elapsed)) (partial=\(isPartial)).")
+        let totalCount = targets.count + missingDBBundleIDs.count
+        debugLog("[\(modeTag)] DONE: \(finalBatches.count)/\(totalCount) apps harvested in \(String(format: "%.2fs", elapsed)) (fallback=\(remainingFallbackIDs.count)).")
 
-        return .completed(
+        return InternalHarvestResult(
             batches: finalBatches,
-            totalCount: targets.count,
-            partialCommit: isPartial,
+            totalCount: totalCount,
+            fallbackBundleIDs: remainingFallbackIDs,
+            noActiveApps: false,
+            requiresFullFallbackReason: nil,
             elapsedSeconds: elapsed
         )
     }
 
-    private func loadActiveAppTargets() async -> [AppTarget]
+    private func hasBudget(atLeast seconds: TimeInterval, enforceBudget: Bool) -> Bool
+    {
+        guard enforceBudget else { return true }
+        return OvernightRefreshBudgetClock.shared.hasAtLeast(seconds)
+    }
+
+    private func requestTimeout(
+        ideal: TimeInterval,
+        minimum: TimeInterval,
+        reserveAfter: TimeInterval,
+        enforceBudget: Bool
+    ) -> TimeInterval
+    {
+        guard enforceBudget else { return max(ideal, 12.0) }
+        return OvernightRefreshBudgetClock.shared.clampedTimeout(
+            ideal: ideal,
+            minimum: minimum,
+            reserveAfter: reserveAfter
+        )
+    }
+
+    private static func makeAppTarget(from app: InstalledApp) -> AppTarget
+    {
+        AppTarget(
+            objectID: app.objectID,
+            name: app.name,
+            bundleIdentifier: app.bundleIdentifier,
+            resignedBundleIdentifier: app.resignedBundleIdentifier,
+            useMainProfile: app.useMainProfile,
+            hasExtensions: !app.appExtensions.isEmpty,
+            fileURL: app.fileURL,
+            recordedCertSerial: app.certificateSerialNumber
+        )
+    }
+
+    private func loadTargets(filterBundleIDs: [String]?) async -> (targets: [AppTarget], missingBundleIDs: [String])
     {
         let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
         return await context.perform {
-            let apps = InstalledApp.fetchAppsForRefreshingAll(in: context)
-            return apps.map { app in
-                AppTarget(
-                    objectID: app.objectID,
-                    name: app.name,
-                    bundleIdentifier: app.bundleIdentifier,
-                    resignedBundleIdentifier: app.resignedBundleIdentifier,
-                    useMainProfile: app.useMainProfile,
-                    hasExtensions: !app.appExtensions.isEmpty,
-                    fileURL: app.fileURL,
-                    recordedCertSerial: app.certificateSerialNumber
-                )
+            guard let filterBundleIDs else {
+                let apps = InstalledApp.fetchAppsForRefreshingAll(in: context)
+                return (apps.map { Self.makeAppTarget(from: $0) }, [])
             }
+
+            var resolved: [AppTarget] = []
+            var missing: [String] = []
+            var seen = Set<String>()
+
+            for bundleID in filterBundleIDs {
+                guard seen.insert(bundleID).inserted else { continue }
+                let predicate = NSPredicate(
+                    format: "%K == %@ OR %K == %@",
+                    #keyPath(InstalledApp.bundleIdentifier), bundleID,
+                    #keyPath(InstalledApp.resignedBundleIdentifier), bundleID
+                )
+                if let app = InstalledApp.first(satisfying: predicate, in: context) {
+                    resolved.append(Self.makeAppTarget(from: app))
+                } else {
+                    missing.append(bundleID)
+                }
+            }
+
+            return (resolved, missing)
         }
     }
 
@@ -1706,9 +1951,13 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
         return ids
     }
 
-    private func fetchAppIDsBounded(team: ALTTeam, session: ALTAppleAPISession) async throws -> [ALTAppID]
+    private func fetchAppIDsBounded(
+        team: ALTTeam,
+        session: ALTAppleAPISession,
+        enforceBudget: Bool
+    ) async throws -> [ALTAppID]
     {
-        let timeout = OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 6.5, minimum: 2.0, reserveAfter: 2.5)
+        let timeout = self.requestTimeout(ideal: 6.5, minimum: 2.0, reserveAfter: 2.5, enforceBudget: enforceBudget)
         let teamBox = UncheckedBox(team)
         let sessionBox = UncheckedBox(session)
         let boxedResult = try await Self.withTimeout(seconds: timeout) {
@@ -1724,7 +1973,8 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
         deviceType: ALTDeviceType,
         team: ALTTeam,
         session: ALTAppleAPISession,
-        allowRetry: Bool
+        allowRetry: Bool,
+        enforceBudget: Bool
     ) async -> AppDownloadResult
     {
         var collected: [Data] = []
@@ -1735,11 +1985,17 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
             let maxAttempts = allowRetry ? 2 : 1
 
             for attempt in 1...maxAttempts {
-                guard OvernightRefreshBudgetClock.shared.hasAtLeast(1.6) else {
-                    return AppDownloadResult(target: target, profiles: nil, failureReason: "budget_exhausted")
+                guard self.hasBudget(atLeast: 1.6, enforceBudget: enforceBudget) else {
+                    return AppDownloadResult(
+                        target: target,
+                        profiles: nil,
+                        failureReason: "budget_exhausted",
+                        isAnisetteRejection: false,
+                        isSessionExpired: false
+                    )
                 }
 
-                let perReqTimeout = OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 5.5, minimum: 1.6, reserveAfter: 1.0)
+                let perReqTimeout = self.requestTimeout(ideal: 5.5, minimum: 1.6, reserveAfter: 1.0, enforceBudget: enforceBudget)
                 let appIDBox = UncheckedBox(appID)
                 let teamBox = UncheckedBox(team)
                 let sessionBox = UncheckedBox(session)
@@ -1771,7 +2027,8 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                     lastError = error
                     if attempt < maxAttempts,
                        !Self.isLikelyExpiredSessionError(error),
-                       OvernightRefreshBudgetClock.shared.hasAtLeast(3.2)
+                       !AnisetteProvider.isAppleAnisetteRejectionError(error),
+                       self.hasBudget(atLeast: 3.2, enforceBudget: enforceBudget)
                     {
                         try? await Task.sleep(nanoseconds: 200_000_000)
                         continue
@@ -1781,11 +2038,23 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
             }
 
             if let err = lastError {
-                return AppDownloadResult(target: target, profiles: nil, failureReason: err.localizedDescription)
+                return AppDownloadResult(
+                    target: target,
+                    profiles: nil,
+                    failureReason: err.localizedDescription,
+                    isAnisetteRejection: AnisetteProvider.isAppleAnisetteRejectionError(err),
+                    isSessionExpired: Self.isLikelyExpiredSessionError(err)
+                )
             }
         }
 
-        return AppDownloadResult(target: target, profiles: collected, failureReason: nil)
+        return AppDownloadResult(
+            target: target,
+            profiles: collected,
+            failureReason: nil,
+            isAnisetteRejection: false,
+            isSessionExpired: false
+        )
     }
 
     private func loadLocalActiveCertificateInfo() -> (derData: Data?, serial: String?)
