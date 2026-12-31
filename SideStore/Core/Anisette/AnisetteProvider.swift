@@ -277,6 +277,7 @@ private actor ActiveHedgedRaceSession {
                             session: session,
                             slot: slotCopy,
                             forceFreshIdentity: forceFreshCopy,
+                            allowCachedMetaFastTrack: (index == 0),
                             timeout: perServerTimeout,
                             raceSession: self
                         ) {
@@ -2002,6 +2003,7 @@ enum AnisetteProvider {
         session: URLSession,
         slot: GoldenAnisetteSlot,
         forceFreshIdentity: Bool,
+        allowCachedMetaFastTrack: Bool = false,
         timeout: TimeInterval,
         raceSession: ActiveHedgedRaceSession
     ) async -> AnisettePreparedCandidate? {
@@ -2014,79 +2016,99 @@ enum AnisetteProvider {
 
         let overallStart = CFAbsoluteTimeGetCurrent()
 
-        // Bước 1: Kiểm tra thức tỉnh V3 song song không khóa (kèm chống hụt DNS 4G < 350ms + tự nhận diện nếu V1 đã lên V3)
+        // Đường bắn thẳng 0-RTT cho máy Top 1 đã có sẵn cache V3 client_info + Golden adi.pb (bỏ qua 1 vòng HTTP /v3/client_info)
         var detectedClientMeta: CachedV3ServerClientMeta?
-        for bounceAttempt in 0..<2 {
-            if Task.isCancelled { return nil }
-            if await raceSession.checkCancelled() { return nil }
-            let attemptStart = CFAbsoluteTimeGetCurrent()
-            let elapsed = attemptStart - overallStart
-            let reqTimeout = max(1.2, timeout - elapsed)
+        var usedFastTrackSkipProbe = false
+        if allowCachedMetaFastTrack,
+           !forceFreshIdentity,
+           let cachedMeta = AnisetteConfigManager.shared.cachedV3ClientMeta(forServerURL: trimmed),
+           !cachedMeta.clientInfo.isEmpty,
+           !SignInClient(clientInfo: cachedMeta.clientInfo, userAgent: cachedMeta.userAgent).usesAndroidADI {
+            let precheckIdentity = AnisetteConfigManager.shared.resolvePortableIdentity(
+                forServerURL: trimmed,
+                clientInfo: cachedMeta.clientInfo,
+                preferredSlot: slot
+            )
+            if precheckIdentity.adiBlob != nil {
+                detectedClientMeta = cachedMeta
+                usedFastTrackSkipProbe = true
+            }
+        }
 
-            var req = URLRequest(url: v3ClientInfoURL)
-            req.httpMethod = "GET"
-            req.timeoutInterval = reqTimeout
-            req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-            req.allowsCellularAccess = true
-            req.allowsExpensiveNetworkAccess = true
-            req.allowsConstrainedNetworkAccess = true
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
+        // Bước 1: Kiểm tra thức tỉnh V3 song song không khóa cho các máy dự phòng (hoặc máy chưa có cache)
+        if detectedClientMeta == nil {
+            for bounceAttempt in 0..<2 {
+                if Task.isCancelled { return nil }
+                if await raceSession.checkCancelled() { return nil }
+                let attemptStart = CFAbsoluteTimeGetCurrent()
+                let elapsed = attemptStart - overallStart
+                let reqTimeout = max(1.2, timeout - elapsed)
 
-            do {
-                let (data, resp) = try await session.data(for: req)
-                await raceSession.recordHTTPReached()
-                guard let http = resp as? HTTPURLResponse else { return nil }
+                var req = URLRequest(url: v3ClientInfoURL)
+                req.httpMethod = "GET"
+                req.timeoutInterval = reqTimeout
+                req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+                req.allowsCellularAccess = true
+                req.allowsExpensiveNetworkAccess = true
+                req.allowsConstrainedNetworkAccess = true
+                req.setValue("application/json", forHTTPHeaderField: "Accept")
 
-                if (200...299).contains(http.statusCode),
-                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    let cInfo = (json["client_info"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let uAgent = (json["user_agent"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if let cInfo, !cInfo.isEmpty {
-                        let normalizedClient = SignInClient(
-                            clientInfo: cInfo,
-                            userAgent: uAgent ?? AppConstants.Anisette.defaultUserAgent
-                        )
-                        if normalizedClient.usesAndroidADI {
-                            debugLog("[AnisetteProvider] Skipping Android ADI server '\(trimmed)' (\(normalizedClient.clientInfo))")
-                            AnisetteConfigManager.shared.markServerAppleCooldown(trimmed, durationSeconds: 3600)
-                            return nil
+                do {
+                    let (data, resp) = try await session.data(for: req)
+                    await raceSession.recordHTTPReached()
+                    guard let http = resp as? HTTPURLResponse else { return nil }
+
+                    if (200...299).contains(http.statusCode),
+                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                        let cInfo = (json["client_info"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let uAgent = (json["user_agent"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let cInfo, !cInfo.isEmpty {
+                            let normalizedClient = SignInClient(
+                                clientInfo: cInfo,
+                                userAgent: uAgent ?? AppConstants.Anisette.defaultUserAgent
+                            )
+                            if normalizedClient.usesAndroidADI {
+                                debugLog("[AnisetteProvider] Skipping Android ADI server '\(trimmed)' (\(normalizedClient.clientInfo))")
+                                AnisetteConfigManager.shared.markServerAppleCooldown(trimmed, durationSeconds: 3600)
+                                return nil
+                            }
+                            let meta = CachedV3ServerClientMeta(
+                                clientInfo: normalizedClient.clientInfo,
+                                userAgent: normalizedClient.userAgent.isEmpty ? AppConstants.Anisette.defaultUserAgent : normalizedClient.userAgent
+                            )
+                            AnisetteConfigManager.shared.saveCachedV3ClientMeta(meta, forServerURL: trimmed)
+                            detectedClientMeta = meta
+                            break
+                        } else if uAgent != nil {
+                            let meta = CachedV3ServerClientMeta(
+                                clientInfo: SignInClient.normalize(AppConstants.Anisette.defaultClientInfo),
+                                userAgent: uAgent!
+                            )
+                            AnisetteConfigManager.shared.saveCachedV3ClientMeta(meta, forServerURL: trimmed)
+                            detectedClientMeta = meta
+                            break
                         }
-                        let meta = CachedV3ServerClientMeta(
-                            clientInfo: normalizedClient.clientInfo,
-                            userAgent: normalizedClient.userAgent.isEmpty ? AppConstants.Anisette.defaultUserAgent : normalizedClient.userAgent
-                        )
-                        AnisetteConfigManager.shared.saveCachedV3ClientMeta(meta, forServerURL: trimmed)
-                        detectedClientMeta = meta
-                        break
-                    } else if uAgent != nil {
-                        let meta = CachedV3ServerClientMeta(
-                            clientInfo: SignInClient.normalize(AppConstants.Anisette.defaultClientInfo),
-                            userAgent: uAgent!
-                        )
-                        AnisetteConfigManager.shared.saveCachedV3ClientMeta(meta, forServerURL: trimmed)
-                        detectedClientMeta = meta
-                        break
                     }
-                }
 
-                // Nếu trả 404/405/400 trên /v3/client_info -> Đang là V1: Xếp xuống cuối (900ms), KHÔNG khai tử để mai mốt lên V3 tự chạy!
-                if http.statusCode == 404 || http.statusCode == 405 || http.statusCode == 400 || (200...299).contains(http.statusCode) {
-                    AnisetteConfigManager.shared.markServerCurrentlyLegacyV1(forServerURL: trimmed)
+                    // Nếu trả 404/405/400 trên /v3/client_info -> Đang là V1: Xếp xuống cuối (900ms), KHÔNG khai tử để mai mốt lên V3 tự chạy!
+                    if http.statusCode == 404 || http.statusCode == 405 || http.statusCode == 400 || (200...299).contains(http.statusCode) {
+                        AnisetteConfigManager.shared.markServerCurrentlyLegacyV1(forServerURL: trimmed)
+                        return nil
+                    }
+
+                    await raceSession.recordTransientNetworkFailure(trimmed)
+                    return nil
+                } catch {
+                    if Task.isCancelled { return nil }
+                    let bounceElapsed = CFAbsoluteTimeGetCurrent() - attemptStart
+                    // Bounce Guard: Vừa bật 4G chưa kịp có DNS làm văng lỗi < 350ms -> nghỉ 450ms rồi thử lại 1 lần!
+                    if bounceAttempt == 0 && bounceElapsed < 0.35 {
+                        try? await Task.sleep(nanoseconds: 450_000_000)
+                        continue
+                    }
+                    await raceSession.recordTransientNetworkFailure(trimmed)
                     return nil
                 }
-
-                await raceSession.recordTransientNetworkFailure(trimmed)
-                return nil
-            } catch {
-                if Task.isCancelled { return nil }
-                let bounceElapsed = CFAbsoluteTimeGetCurrent() - attemptStart
-                // Bounce Guard: Vừa bật 4G chưa kịp có DNS làm văng lỗi < 350ms -> nghỉ 450ms rồi thử lại 1 lần!
-                if bounceAttempt == 0 && bounceElapsed < 0.35 {
-                    try? await Task.sleep(nanoseconds: 450_000_000)
-                    continue
-                }
-                await raceSession.recordTransientNetworkFailure(trimmed)
-                return nil
             }
         }
 
@@ -2135,8 +2157,8 @@ enum AnisetteProvider {
             return nil
         }
 
-        // Bước 3: Máy V3 này đã thức -> Giới hạn timeout gọn (2.8s nếu có sẵn adi.pb, 4.8s nếu tạo mới) để không bao giờ kẹt cổng
-        let idealStepTimeout: TimeInterval = isColdProvision ? 4.8 : 2.8
+        // Bước 3: Giới hạn timeout gọn (2.0s cho Fast-Track Top 1 để không nghẽn cổng nếu máy lỗi, 2.8s máy thường, 4.8s cấp mới)
+        let idealStepTimeout: TimeInterval = isColdProvision ? 4.8 : (usedFastTrackSkipProbe ? 2.0 : 2.8)
         let otpTimeout = OvernightRefreshBudgetClock.shared.clampedTimeout(
             idealStepTimeout,
             floor: 1.4,
@@ -2153,6 +2175,7 @@ enum AnisetteProvider {
                 handlerBox: UncheckedHandlerBox(handler: nil),
                 identityOverride: initialIdentity
             )
+            await raceSession.recordHTTPReached()
             let totalSeconds = max(0.02, CFAbsoluteTimeGetCurrent() - overallStart)
             let rttMs = totalSeconds * 1000.0
             let effectiveBlob = res.newAdiBlob ?? initialIdentity.adiBlob
