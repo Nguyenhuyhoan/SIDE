@@ -166,7 +166,7 @@ final class PipelineRunner: Sendable
             }
             if let error = group.error {
                 for operation in operations {
-                    group.set(.failure(error), forAppWithBundleIdentifier: operation.bundleIdentifier)
+                    group.set(.failure(error), forAppWithBundleIdentifier: operation.trackingIdentifier)
                 }
             }
             
@@ -267,7 +267,7 @@ final class PipelineRunner: Sendable
 
         if shouldTryManualFastRefresh {
             if #available(iOS 16, tvOS 16, *) {
-                let targetBundleIDs = sortedOperations.map { $0.bundleIdentifier }
+                let targetBundleIDs = sortedOperations.map { $0.trackingIdentifier }
                 let harvestOutcome = await Stage1FastProfileHarvester.shared.harvestForManualRefresh(
                     bundleIdentifiers: targetBundleIDs,
                     onAuthReady: { [weak self] in
@@ -275,8 +275,8 @@ final class PipelineRunner: Sendable
                             self?.progress.progress(for: op)?.completedUnitCount = 20
                         }
                     },
-                    onAppHarvested: { [weak self] bundleID in
-                        if let op = sortedOperations.first(where: { $0.bundleIdentifier == bundleID }) {
+                    onAppHarvested: { [weak self] trackingID in
+                        if let op = sortedOperations.first(where: { $0.trackingIdentifier == trackingID }) {
                             self?.progress.progress(for: op)?.completedUnitCount = 60
                         }
                     }
@@ -290,10 +290,13 @@ final class PipelineRunner: Sendable
                 } else if !harvestOutcome.batches.isEmpty {
                     await AnisetteProvider.confirmDispatchedServerApprovedByApple()
 
-                    let batchByBundleID = Dictionary(uniqueKeysWithValues: harvestOutcome.batches.map { ($0.bundleID, $0) })
-                    let fastOps = sortedOperations.filter { batchByBundleID[$0.bundleIdentifier] != nil }
-                    let fallbackOps = sortedOperations.filter { batchByBundleID[$0.bundleIdentifier] == nil }
-                    let orderedFastBatches = fastOps.compactMap { batchByBundleID[$0.bundleIdentifier] }
+                    let batchByTrackingID = Dictionary(
+                        harvestOutcome.batches.map { ($0.bundleID, $0) },
+                        uniquingKeysWith: { _, latest in latest }
+                    )
+                    let fastOps = sortedOperations.filter { batchByTrackingID[$0.trackingIdentifier] != nil }
+                    let fallbackOps = sortedOperations.filter { batchByTrackingID[$0.trackingIdentifier] == nil }
+                    let orderedFastBatches = fastOps.compactMap { batchByTrackingID[$0.trackingIdentifier] }
 
                     if isCellularRefreshGroup && !fallbackOps.isEmpty {
                         debugLog("[PipelineRunner] ManualFastRefresh staged \(orderedFastBatches.count) app(s) on Cellular; running surgical fallback for \(fallbackOps.count) app(s) before single cellular toggle.")
@@ -313,8 +316,8 @@ final class PipelineRunner: Sendable
                                 batches: orderedFastBatches,
                                 context: injectContext,
                                 skipCellularToggle: !isCellularActive,
-                                onAppCompleted: { [weak self] bundleID in
-                                    if let op = fastOps.first(where: { $0.bundleIdentifier == bundleID }) {
+                                onAppCompleted: { [weak self] trackingID in
+                                    if let op = fastOps.first(where: { $0.trackingIdentifier == trackingID }) {
                                         self?.progress.progress(for: op)?.completedUnitCount = 100
                                     }
                                 }
@@ -421,23 +424,23 @@ final class PipelineRunner: Sendable
         for operation in remainingOperations {
             if PipelineExecutor.hasPresentedAlert(for: group) || Task.isCancelled || shouldAbortRemainingInBackground {
                 progress.set(nil, for: operation)
-                group.set(.failure(OperationError.cancelled), forAppWithBundleIdentifier: operation.bundleIdentifier)
+                group.set(.failure(OperationError.cancelled), forAppWithBundleIdentifier: operation.trackingIdentifier)
                 continue
             }
             
             try await self.performOperation(for: operation, handler: handler, group: group, operationsCount: operationsCount)
 
             if isRunningInBackgroundOrShortcut,
-               case .failure(let opError) = group.results[operation.bundleIdentifier],
+               case .failure(let opError) = group.results[operation.trackingIdentifier],
                !PipelineExecutor.isCancellationError(opError)
             {
                 shouldAbortRemainingInBackground = true
-                debugLog("[PipelineRunner] Background/Shortcut fail-fast triggered after error on \(operation.bundleIdentifier); skipping remaining apps.")
+                debugLog("[PipelineRunner] Background/Shortcut fail-fast triggered after error on \(operation.trackingIdentifier); skipping remaining apps.")
             }
         }
 
         if isCellularRefreshGroup && !group.sharedContext.pendingProfiles.isEmpty && !PipelineExecutor.hasPresentedAlert(for: group) && !shouldAbortRemainingInBackground {
-            let orderedBatches = sortedOperations.compactMap { group.sharedContext.pendingProfiles[$0.bundleIdentifier] }
+            let orderedBatches = sortedOperations.compactMap { group.sharedContext.pendingProfiles[$0.trackingIdentifier] }
             
             if CellularRefreshManager.shared.isShortcutTwoStageMode {
                 debugLog("[PipelineRunner] Shortcut Stage 1: Staged \(orderedBatches.count) app(s) for Stage 2 injection.")
@@ -452,8 +455,8 @@ final class PipelineRunner: Sendable
                     let injectOp = try InjectBatchProfilesOperation(
                         batches: orderedBatches,
                         context: injectContext,
-                        onAppCompleted: { [weak self] bundleID in
-                            if let op = sortedOperations.first(where: { $0.bundleIdentifier == bundleID }) {
+                        onAppCompleted: { [weak self] trackingID in
+                            if let op = sortedOperations.first(where: { $0.trackingIdentifier == trackingID }) {
                                 self?.progress.progress(for: op)?.completedUnitCount = 100
                             }
                         }
@@ -481,7 +484,7 @@ final class PipelineRunner: Sendable
         } else if !deferredCellularFastOps.isEmpty {
             for op in deferredCellularFastOps {
                 progress.set(nil, for: op)
-                group.set(.failure(OperationError.cancelled), forAppWithBundleIdentifier: op.bundleIdentifier)
+                group.set(.failure(OperationError.cancelled), forAppWithBundleIdentifier: op.trackingIdentifier)
             }
         }
 
@@ -507,6 +510,7 @@ final class PipelineRunner: Sendable
         let elapsed = CFAbsoluteTimeGetCurrent() - group.operationStartTime
         for op in operations {
             progress.set(nil, for: op)
+            let trackingID = op.trackingIdentifier
             let bundleID = op.bundleIdentifier
             let resolvedApp: InstalledApp? = await group.dbContext.perform {
                 if let existing = op.app as? InstalledApp {
@@ -517,6 +521,13 @@ final class PipelineRunner: Sendable
                         return fetched
                     }
                 }
+                let resignedPredicate = NSPredicate(
+                    format: "%K == %@",
+                    #keyPath(InstalledApp.resignedBundleIdentifier), trackingID
+                )
+                if let exactMatch = InstalledApp.first(satisfying: resignedPredicate, in: group.dbContext) {
+                    return exactMatch
+                }
                 let predicate = NSPredicate(
                     format: "%K == %@ OR %K == %@",
                     #keyPath(InstalledApp.bundleIdentifier), bundleID,
@@ -526,7 +537,7 @@ final class PipelineRunner: Sendable
             }
 
             if let installedApp = resolvedApp {
-                group.set(.success(installedApp), forAppWithBundleIdentifier: bundleID)
+                group.set(.success(installedApp), forAppWithBundleIdentifier: trackingID)
                 op.logSummary(status: "SUCCESS", elapsed: elapsed)
 
                 if installedApp.bundleIdentifier == StoreApp.altstoreAppID && !CellularRefreshManager.shared.isShortcutTwoStageMode {
@@ -542,7 +553,7 @@ final class PipelineRunner: Sendable
                     }
                 }
             } else {
-                group.set(.failure(OperationError.unknownResult), forAppWithBundleIdentifier: bundleID)
+                group.set(.failure(OperationError.unknownResult), forAppWithBundleIdentifier: trackingID)
                 op.logSummary(status: "FAILED", elapsed: elapsed, error: OperationError.unknownResult)
             }
         }
@@ -565,7 +576,7 @@ final class PipelineRunner: Sendable
                 debugLog("[AppManager] performOperation: completed successfully. progress was reset for installedApp: \(result.bundleIdentifier)")
             }
             
-            let bundleID = result.bundleIdentifier
+            let trackingID = operation.trackingIdentifier
             let dbContext = group.dbContext
             do {
                 try await dbContext.perform {
@@ -573,14 +584,14 @@ final class PipelineRunner: Sendable
                     if hasChanges {
                         try dbContext.save()
                     }
-                    debugLog("[AppManager] performOperation: Context changes were saved for installedApp: \(bundleID)")
+                    debugLog("[AppManager] performOperation: Context changes were saved for installedApp: \(trackingID)")
                 }
             } catch {
                 debugLog("[AppManager] perform(): Failed to save InstalledApp to database. \(error.localizedDescription)")
             }
             
-            group.set(.success(result), forAppWithBundleIdentifier: bundleID)
-            debugLog("[AppManager] performOperation: Execution SUCCESS for app: \(operation.bundleIdentifier)")
+            group.set(.success(result), forAppWithBundleIdentifier: trackingID)
+            debugLog("[AppManager] performOperation: Execution SUCCESS for app: \(trackingID)")
             
             let elapsed = CFAbsoluteTimeGetCurrent() - group.operationStartTime
             operation.logSummary(status: "SUCCESS", elapsed: elapsed)
@@ -611,14 +622,14 @@ final class PipelineRunner: Sendable
             let isCancelled = PipelineExecutor.isCancellationError(error) || PipelineExecutor.hasPresentedAlert(for: group)
             let status = isCancelled ? "CANCELLED" : "FAILED"
             if isCancelled {
-                debugLog("[AppManager] performOperation: Execution CANCELLED for app: \(operation.bundleIdentifier)")
+                debugLog("[AppManager] performOperation: Execution CANCELLED for app: \(operation.trackingIdentifier)")
             } else {
-                debugLog("[AppManager] performOperation: Execution FAILED for app: \(operation.bundleIdentifier) with error: \(error.localizedDescription)")
+                debugLog("[AppManager] performOperation: Execution FAILED for app: \(operation.trackingIdentifier) with error: \(error.localizedDescription)")
             }
             operation.logSummary(status: status, elapsed: elapsed, error: error)
             
             if isCancelled {
-                group.set(.failure(OperationError.cancelled), forAppWithBundleIdentifier: operation.bundleIdentifier)
+                group.set(.failure(OperationError.cancelled), forAppWithBundleIdentifier: operation.trackingIdentifier)
                 return
             }
             
@@ -626,7 +637,7 @@ final class PipelineRunner: Sendable
             
             logger.log(error, operation: operation.loggedErrorOperation, app: operation.app)
             
-            group.set(.failure(mappedError), forAppWithBundleIdentifier: operation.bundleIdentifier)
+            group.set(.failure(mappedError), forAppWithBundleIdentifier: operation.trackingIdentifier)
         }
     }
     
@@ -717,7 +728,8 @@ final class PipelineRunner: Sendable
     }
 
     private func resetContextPreservingOtherStagedProfiles(for operation: AppOperation, group: RefreshGroup) {
-        let preservedProfiles = group.sharedContext.pendingProfiles.filter { $0.key != operation.bundleIdentifier }
+        let currentKey = operation.trackingIdentifier
+        let preservedProfiles = group.sharedContext.pendingProfiles.filter { $0.key != currentKey }
         group.sharedContext.resetForAnisetteFailoverRetry()
         for (bundleID, batch) in preservedProfiles {
             group.sharedContext.pendingProfiles[bundleID] = batch
