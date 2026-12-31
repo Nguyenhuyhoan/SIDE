@@ -3664,7 +3664,7 @@ vif_hairpin_addresses:
 
 struct EgernSetupGuidePageView: SwiftUI.View {
     @ObservedObject private var exporter = EgernConfigQuickExporter.shared
-    private let egernShortcutURL = "https://www.icloud.com/shortcuts/5bd6596e232944edb48b979ab2946070"
+    private let egernShortcutURL = "https://www.icloud.com/shortcuts/80a5baca6a6e461098eca97ba9bffcda"
 
     private func guideBox<C: SwiftUI.View>(spacing: CGFloat = 8, @ViewBuilder _ content: () -> C) -> some SwiftUI.View {
         VStack(alignment: .leading, spacing: spacing, content: content)
