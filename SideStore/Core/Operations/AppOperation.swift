@@ -50,7 +50,7 @@ enum AppOperation: CustomStringConvertible
     func logSummary(status: String, elapsed: Double, error: Error? = nil) {
         logOperationSummary(
             operation: self.rawValue,
-            target: self.bundleIdentifier,
+            target: self.trackingIdentifier,
             status: status,
             elapsed: elapsed,
             error: error
@@ -82,6 +82,28 @@ enum AppOperation: CustomStringConvertible
         }
         
         return bundleIdentifier
+    }
+
+    var trackingIdentifier: String {
+        if let installedApp = self.app as? InstalledApp
+        {
+            var identifier: String = ""
+            if let context = installedApp.managedObjectContext
+            {
+                context.performAndWait {
+                    let resigned = installedApp.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                    identifier = resigned.isEmpty ? installedApp.bundleIdentifier : resigned
+                }
+            }
+            else
+            {
+                let resigned = installedApp.resignedBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+                identifier = resigned.isEmpty ? installedApp.bundleIdentifier : resigned
+            }
+            return identifier
+        }
+
+        return self.bundleIdentifier
     }
 
     var loggedErrorOperation: LoggedError.Operation {
