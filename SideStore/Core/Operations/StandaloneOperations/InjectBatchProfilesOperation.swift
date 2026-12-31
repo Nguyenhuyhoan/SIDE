@@ -113,7 +113,6 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                 try Task.checkCancellation()
                 guard !batch.profiles.isEmpty else { continue }
                 self.debugLog("[InjectBatchProfilesOperation] Installing \(batch.profiles.count) profile(s) for \(batch.bundleID)...")
-                var mainProfile: ALTProvisioningProfile?
 
                 let dbContext = batch.app?.managedObjectContext ?? self.context.dbBackgroundContext
                 let targetBundleID = batch.bundleID
@@ -121,10 +120,6 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
 
                 for profileData in batch.profiles {
                     try Task.checkCancellation()
-
-                    if mainProfile == nil, let parsed = try? ALTProvisioningProfile(data: profileData) {
-                        mainProfile = parsed
-                    }
 
                     var lastError: Error?
                     for attempt in 1...maxAttempts {
@@ -178,7 +173,7 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                 }
 
                 let certStatus = batch.certStatus
-                let parsedExpirationDate = mainProfile?.expirationDate
+                let profilePayloads = batch.profiles
                 let injectedDate = Date()
 
                 await dbContext.perform {
@@ -200,13 +195,38 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                     }
 
                     if let installedApp = appToUpdate {
+                        var parsedProfiles: [(data: Data, profile: ALTProvisioningProfile)] = []
+                        parsedProfiles.reserveCapacity(profilePayloads.count)
+                        for data in profilePayloads {
+                            if let parsed = try? ALTProvisioningProfile(data: data) {
+                                parsedProfiles.append((data: data, profile: parsed))
+                            }
+                        }
+
+                        if let mainProfile = parsedProfiles.first?.profile {
+                            installedApp.update(provisioningProfile: mainProfile)
+                            installedApp.refreshedDate = injectedDate
+                            installedApp.expirationDate = mainProfile.expirationDate
+                        }
+
+                        if parsedProfiles.count > 1 {
+                            var byAppIdentifierSuffix: [String: ALTProvisioningProfile] = [:]
+                            for item in parsedProfiles.dropFirst() {
+                                if let appID = Self.extractBundleIDFromMobileProvision(item.data) {
+                                    byAppIdentifierSuffix[appID] = item.profile
+                                }
+                            }
+                            for installedExtension in installedApp.appExtensions {
+                                if let extProfile = byAppIdentifierSuffix[installedExtension.bundleIdentifier] {
+                                    installedExtension.update(provisioningProfile: extProfile)
+                                }
+                            }
+                        }
+
                         if let certStatus = certStatus {
                             installedApp.certificateStatus = certStatus
                         }
-                        if let expirationDate = parsedExpirationDate {
-                            installedApp.refreshedDate = injectedDate
-                            installedApp.expirationDate = expirationDate
-                        }
+
                         if dbContext.hasChanges {
                             do {
                                 try dbContext.save()
@@ -307,6 +327,24 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
             userInfo[Self.failingAppNameErrorKey] = appName
         }
         return NSError(domain: domain, code: code, userInfo: userInfo)
+    }
+
+    private static func extractBundleIDFromMobileProvision(_ data: Data) -> String? {
+        let startMarker = Data("<plist".utf8)
+        let endMarker = Data("</plist>".utf8)
+        guard let startRange = data.range(of: startMarker),
+              let endRange = data.range(of: endMarker, in: startRange.lowerBound..<data.endIndex) else {
+            return nil
+        }
+        let slice = Data(data[startRange.lowerBound..<endRange.upperBound])
+        guard let plist = (try? PropertyListSerialization.propertyList(from: slice, options: [], format: nil)) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let fullAppID = entitlements["application-identifier"] as? String,
+              let dotIndex = fullAppID.firstIndex(of: ".") else {
+            return nil
+        }
+        let bundleID = String(fullAppID[fullAppID.index(after: dotIndex)...])
+        return bundleID.isEmpty ? nil : bundleID
     }
 
     private static func isNonRetriableInjectionError(_ error: Error) -> Bool {
