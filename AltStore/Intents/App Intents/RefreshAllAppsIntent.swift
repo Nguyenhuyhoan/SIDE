@@ -14,6 +14,7 @@ import UserNotifications
 import Minimuxer
 import Network
 import Darwin
+import SideSign
 
 @available(iOS 16, tvOS 16, *)
 struct IntentError: Error, LocalizedError, CustomLocalizedStringResourceConvertible, Sendable
@@ -569,10 +570,6 @@ private enum NetworkRouteStabilizer
 
         let startTime = CFAbsoluteTimeGetCurrent()
 
-        try? await Task.sleep(nanoseconds: 320_000_000)
-
-        var lastModeSignature: String?
-
         while (CFAbsoluteTimeGetCurrent() - startTime) < maxWaitSeconds
         {
             if Task.isCancelled { break }
@@ -587,35 +584,16 @@ private enum NetworkRouteStabilizer
 
                 if pathSatisfied && (usesWifi || usesCellular || usesWired)
                 {
-                    let currentSignature = "\(usesWifi)-\(usesCellular)-\(tunnels.hasAnyActiveTunnel)"
-                    if lastModeSignature == currentSignature
-                    {
-                        if tunnels.hasAnyActiveTunnel || usesCellular
-                        {
-                            let remaining = maxWaitSeconds - (CFAbsoluteTimeGetCurrent() - startTime)
-                            if remaining > 0.40 {
-                                let probeOK = await verifyLiveDataPlaneReady(timeout: min(0.90, remaining))
-                                if !probeOK && (CFAbsoluteTimeGetCurrent() - startTime + 0.35) < maxWaitSeconds {
-                                    try? await Task.sleep(nanoseconds: 200_000_000)
-                                    _ = await verifyLiveDataPlaneReady(timeout: 0.85)
-                                }
-                            }
-                        }
-                        return RouteSnapshot(
-                            isSatisfied: true,
-                            usesWifi: usesWifi,
-                            usesCellular: usesCellular,
-                            tunnels: tunnels
-                        )
-                    }
-                    lastModeSignature = currentSignature
-                    try? await Task.sleep(nanoseconds: 160_000_000)
-                    continue
+                    return RouteSnapshot(
+                        isSatisfied: true,
+                        usesWifi: usesWifi,
+                        usesCellular: usesCellular,
+                        tunnels: tunnels
+                    )
                 }
-                lastModeSignature = nil
             }
 
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(nanoseconds: 50_000_000)
         }
 
         let finalPath = box.path
@@ -623,6 +601,21 @@ private enum NetworkRouteStabilizer
         let finalPathSatisfied = (finalPath?.status == .satisfied)
         let finalWifi = (finalPath?.usesInterfaceType(.wifi) == true) || (finalPathSatisfied && finalTunnels.hasWifiInterface)
         let finalCellular = (finalPath?.usesInterfaceType(.cellular) == true) || (finalPathSatisfied && !finalWifi && finalTunnels.hasCellularInterface)
+
+        if !finalPathSatisfied
+        {
+            let probeOK = await verifyLiveDataPlaneReady(timeout: 0.90)
+            if probeOK
+            {
+                return RouteSnapshot(
+                    isSatisfied: true,
+                    usesWifi: finalTunnels.hasWifiInterface,
+                    usesCellular: !finalTunnels.hasWifiInterface && finalTunnels.hasCellularInterface,
+                    tunnels: finalTunnels
+                )
+            }
+        }
+
         return RouteSnapshot(
             isSatisfied: finalPathSatisfied && (finalWifi || finalCellular),
             usesWifi: finalWifi,
@@ -1329,6 +1322,600 @@ private enum ShortcutRefreshAuditRecorder
 
 
 @available(iOS 17.0, tvOS 17.0, *)
+private final class Stage1FastProfileHarvester: @unchecked Sendable
+{
+    static let shared = Stage1FastProfileHarvester()
+
+    enum HarvestOutcome: @unchecked Sendable
+    {
+        case completed(batches: [PendingProfileBatch], totalCount: Int, partialCommit: Bool, elapsedSeconds: TimeInterval)
+        case noActiveApps
+        case requiresFullFallback(reason: String)
+    }
+
+    private struct UncheckedBox<Value>: @unchecked Sendable
+    {
+        let value: Value
+        init(_ value: Value) { self.value = value }
+    }
+
+    private struct AppTarget: Sendable
+    {
+        let objectID: NSManagedObjectID
+        let name: String
+        let bundleIdentifier: String
+        let resignedBundleIdentifier: String
+        let useMainProfile: Bool
+        let hasExtensions: Bool
+        let fileURL: URL
+        let recordedCertSerial: String?
+    }
+
+    private struct AppDownloadResult: Sendable
+    {
+        let target: AppTarget
+        let profiles: [Data]?
+        let failureReason: String?
+    }
+
+    private enum CertVerifyOutcome
+    {
+        case matched
+        case skippedNoLocalCert
+        case mismatch(String)
+    }
+
+    private enum TimeoutError: LocalizedError
+    {
+        case timedOut(TimeInterval)
+        var errorDescription: String? {
+            switch self {
+            case .timedOut(let sec):
+                return "Stage1 profile download timed out after \(String(format: "%.1fs", sec))"
+            }
+        }
+    }
+
+    private let maxConcurrentDownloads = 5
+    private let spawnStaggerNanoseconds: UInt64 = 35_000_000
+
+    private init() {}
+
+    func harvestAllActiveApps() async -> HarvestOutcome
+    {
+        let totalStart = CFAbsoluteTimeGetCurrent()
+        debugLog("[Stage1Fast] Starting fast parallel Stage 1 profile harvest...")
+
+        let targets = await self.loadActiveAppTargets()
+        guard !targets.isEmpty else {
+            debugLog("[Stage1Fast] No active apps found.")
+            return .noActiveApps
+        }
+        debugLog("[Stage1Fast] Loaded \(targets.count) active app(s) in \(self.formatElapsed(since: totalStart)).")
+
+        let authStart = CFAbsoluteTimeGetCurrent()
+        let team: ALTTeam
+        var session: ALTAppleAPISession
+        let appIDs: [ALTAppID]
+
+        do {
+            team = try await AuthManager.shared.getAuthenticatedTeam()
+            session = try await AuthManager.shared.getAuthenticatedSession()
+
+            do {
+                appIDs = try await self.fetchAppIDsBounded(team: team, session: session)
+            } catch {
+                if Self.isLikelyExpiredSessionError(error),
+                   OvernightRefreshBudgetClock.shared.hasAtLeast(6.0)
+                {
+                    debugLog("[Stage1Fast] fetchAppIDs hit session error (\(error.localizedDescription)). Recovering session once...")
+                    session = try await AuthManager.shared.recoverFromExpiredSession()
+                    appIDs = try await self.fetchAppIDsBounded(team: team, session: session)
+                }
+                else
+                {
+                    throw error
+                }
+            }
+        } catch {
+            debugLog("[Stage1Fast] Auth/fetchAppIDs failed (\(error.localizedDescription)) -> delegating to full fallback.")
+            return .requiresFullFallback(reason: "auth_or_appids_failed: \(error.localizedDescription)")
+        }
+
+        debugLog("[Stage1Fast] Auth + fetchAppIDs (\(appIDs.count) portal AppIDs) completed in \(self.formatElapsed(since: authStart)).")
+
+        var appIDByExact: [String: ALTAppID] = [:]
+        var appIDByLower: [String: ALTAppID] = [:]
+        for item in appIDs {
+            appIDByExact[item.bundleIdentifier] = item
+            appIDByLower[item.bundleIdentifier.lowercased()] = item
+        }
+
+        let deviceType = await MainActor.run { DeveloperPortalProxy.currentDeviceType }
+        let localCertInfo = self.loadLocalActiveCertificateInfo()
+
+        var downloadable: [(target: AppTarget, portalAppIDs: [ALTAppID])] = []
+        var fallbackTargets: [AppTarget] = []
+
+        for target in targets {
+            guard let mainAppID = appIDByExact[target.resignedBundleIdentifier]
+                ?? appIDByLower[target.resignedBundleIdentifier.lowercased()] else {
+                debugLog("[Stage1Fast] Missing portal AppID for '\(target.name)' (\(target.resignedBundleIdentifier)) -> queued for surgical fallback.")
+                fallbackTargets.append(target)
+                continue
+            }
+
+            if target.hasExtensions && !target.useMainProfile {
+                if let extBundleIDs = self.readExtensionBundleIDs(at: target.fileURL), !extBundleIDs.isEmpty {
+                    var resolvedIDs: [ALTAppID] = [mainAppID]
+                    var allFound = true
+                    for extID in extBundleIDs {
+                        if let extAppID = appIDByExact[extID] ?? appIDByLower[extID.lowercased()] {
+                            resolvedIDs.append(extAppID)
+                        } else {
+                            allFound = false
+                            break
+                        }
+                    }
+                    if allFound {
+                        downloadable.append((target, resolvedIDs))
+                    } else {
+                        debugLog("[Stage1Fast] Extension AppID missing on portal for '\(target.name)' -> queued for surgical fallback.")
+                        fallbackTargets.append(target)
+                    }
+                } else {
+                    debugLog("[Stage1Fast] Could not read extension plists for '\(target.name)' -> queued for surgical fallback.")
+                    fallbackTargets.append(target)
+                }
+            } else {
+                downloadable.append((target, [mainAppID]))
+            }
+        }
+
+        guard let firstItem = downloadable.first else {
+            debugLog("[Stage1Fast] No matching portal AppIDs found -> full fallback.")
+            return .requiresFullFallback(reason: "no_matching_portal_appids")
+        }
+
+        let probeStart = CFAbsoluteTimeGetCurrent()
+        var harvestedByBundleID: [String: PendingProfileBatch] = [:]
+        var orderedBundleIDs: [String] = []
+
+        var probeResult = await self.downloadProfilesForTarget(
+            target: firstItem.target,
+            portalAppIDs: firstItem.portalAppIDs,
+            deviceType: deviceType,
+            team: team,
+            session: session,
+            allowRetry: true
+        )
+
+        if probeResult.profiles == nil,
+           let reason = probeResult.failureReason,
+           Self.isLikelyExpiredSessionText(reason),
+           OvernightRefreshBudgetClock.shared.hasAtLeast(6.0)
+        {
+            debugLog("[Stage1Fast] Probe #1 hit session error. Recovering session...")
+            if let freshSession = try? await AuthManager.shared.recoverFromExpiredSession() {
+                session = freshSession
+                probeResult = await self.downloadProfilesForTarget(
+                    target: firstItem.target,
+                    portalAppIDs: firstItem.portalAppIDs,
+                    deviceType: deviceType,
+                    team: team,
+                    session: session,
+                    allowRetry: true
+                )
+            }
+        }
+
+        if let firstProfiles = probeResult.profiles, let mainProfileData = firstProfiles.first {
+            let certCheck = self.verifyCertificateMatchesLocal(
+                mobileProvisionData: mainProfileData,
+                localDerData: localCertInfo.derData,
+                localSerial: localCertInfo.serial ?? firstItem.target.recordedCertSerial
+            )
+            if case .mismatch(let detail) = certCheck {
+                debugLog("[Stage1Fast] Certificate mismatch detected on Probe #1 (\(detail)) -> delegating to full cert recovery.")
+                return .requiresFullFallback(reason: "certificate_mismatch: \(detail)")
+            }
+
+            harvestedByBundleID[firstItem.target.bundleIdentifier] = PendingProfileBatch(
+                bundleID: firstItem.target.bundleIdentifier,
+                profiles: firstProfiles,
+                app: nil,
+                certStatus: nil
+            )
+            orderedBundleIDs.append(firstItem.target.bundleIdentifier)
+            debugLog("[Stage1Fast] Probe #1 '\(firstItem.target.name)' + 0-req cert verify OK in \(self.formatElapsed(since: probeStart)).")
+        } else {
+            debugLog("[Stage1Fast] Probe #1 '\(firstItem.target.name)' failed (\(probeResult.failureReason ?? "unknown")).")
+            fallbackTargets.append(firstItem.target)
+        }
+
+        let remainingItems = Array(downloadable.dropFirst())
+        var hitBudgetCutoff = false
+
+        if !remainingItems.isEmpty {
+            let fanoutStart = CFAbsoluteTimeGetCurrent()
+            let teamBox = UncheckedBox(team)
+            let sessionBox = UncheckedBox(session)
+            let deviceTypeBox = UncheckedBox(deviceType)
+            let queued = remainingItems.map { (target: $0.target, appIDsBox: UncheckedBox($0.portalAppIDs)) }
+
+            await withTaskGroup(of: AppDownloadResult.self) { group in
+                var nextIndex = 0
+                let limit = min(self.maxConcurrentDownloads, queued.count)
+
+                while nextIndex < limit {
+                    guard OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) else {
+                        hitBudgetCutoff = true
+                        break
+                    }
+                    let entry = queued[nextIndex]
+                    let staggerIndex = nextIndex
+                    nextIndex += 1
+
+                    group.addTask {
+                        if staggerIndex > 0 {
+                            try? await Task.sleep(nanoseconds: UInt64(staggerIndex) * self.spawnStaggerNanoseconds)
+                        }
+                        return await self.downloadProfilesForTarget(
+                            target: entry.target,
+                            portalAppIDs: entry.appIDsBox.value,
+                            deviceType: deviceTypeBox.value,
+                            team: teamBox.value,
+                            session: sessionBox.value,
+                            allowRetry: true
+                        )
+                    }
+                }
+
+                while let result = await group.next() {
+                    if let profiles = result.profiles, !profiles.isEmpty {
+                        harvestedByBundleID[result.target.bundleIdentifier] = PendingProfileBatch(
+                            bundleID: result.target.bundleIdentifier,
+                            profiles: profiles,
+                            app: nil,
+                            certStatus: nil
+                        )
+                        orderedBundleIDs.append(result.target.bundleIdentifier)
+                    } else {
+                        debugLog("[Stage1Fast] App '\(result.target.name)' failed in fan-out: \(result.failureReason ?? "unknown")")
+                        fallbackTargets.append(result.target)
+                    }
+
+                    if nextIndex < queued.count {
+                        if OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) {
+                            let entry = queued[nextIndex]
+                            nextIndex += 1
+                            group.addTask {
+                                return await self.downloadProfilesForTarget(
+                                    target: entry.target,
+                                    portalAppIDs: entry.appIDsBox.value,
+                                    deviceType: deviceTypeBox.value,
+                                    team: teamBox.value,
+                                    session: sessionBox.value,
+                                    allowRetry: true
+                                )
+                            }
+                        } else {
+                            hitBudgetCutoff = true
+                        }
+                    }
+                }
+            }
+
+            debugLog("[Stage1Fast] Parallel fan-out finished \(harvestedByBundleID.count)/\(targets.count) app(s) in \(self.formatElapsed(since: fanoutStart)) (budgetCutoff=\(hitBudgetCutoff)).")
+        }
+
+        if harvestedByBundleID.isEmpty {
+            return .requiresFullFallback(reason: "zero_profiles_harvested")
+        }
+
+        if !fallbackTargets.isEmpty && !hitBudgetCutoff && OvernightRefreshBudgetClock.shared.hasAtLeast(6.5) {
+            debugLog("[Stage1Fast] Running surgical fallback for \(fallbackTargets.count) remaining app(s)...")
+            let recovered = await self.runSurgicalFallback(for: fallbackTargets)
+            for batch in recovered {
+                if harvestedByBundleID[batch.bundleID] == nil {
+                    orderedBundleIDs.append(batch.bundleID)
+                }
+                harvestedByBundleID[batch.bundleID] = batch
+            }
+        }
+
+        let finalBatches = orderedBundleIDs.compactMap { harvestedByBundleID[$0] }
+        let elapsed = CFAbsoluteTimeGetCurrent() - totalStart
+        let isPartial = finalBatches.count < targets.count
+        debugLog("[Stage1Fast] DONE: \(finalBatches.count)/\(targets.count) apps harvested in \(String(format: "%.2fs", elapsed)) (partial=\(isPartial)).")
+
+        return .completed(
+            batches: finalBatches,
+            totalCount: targets.count,
+            partialCommit: isPartial,
+            elapsedSeconds: elapsed
+        )
+    }
+
+    private func loadActiveAppTargets() async -> [AppTarget]
+    {
+        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+        return await context.perform {
+            let apps = InstalledApp.fetchAppsForRefreshingAll(in: context)
+            return apps.map { app in
+                AppTarget(
+                    objectID: app.objectID,
+                    name: app.name,
+                    bundleIdentifier: app.bundleIdentifier,
+                    resignedBundleIdentifier: app.resignedBundleIdentifier,
+                    useMainProfile: app.useMainProfile,
+                    hasExtensions: !app.appExtensions.isEmpty,
+                    fileURL: app.fileURL,
+                    recordedCertSerial: app.certificateSerialNumber
+                )
+            }
+        }
+    }
+
+    private func readExtensionBundleIDs(at appBundleURL: URL) -> [String]?
+    {
+        let pluginsURL = appBundleURL.appendingPathComponent("PlugIns", isDirectory: true)
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: pluginsURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return nil
+        }
+        var ids: [String] = []
+        for item in contents where item.pathExtension == "appex" {
+            let infoPlistURL = item.appendingPathComponent("Info.plist")
+            if let dict = NSDictionary(contentsOf: infoPlistURL) as? [String: Any],
+               let bundleID = dict["CFBundleIdentifier"] as? String,
+               !bundleID.isEmpty {
+                ids.append(bundleID)
+            }
+        }
+        return ids
+    }
+
+    private func fetchAppIDsBounded(team: ALTTeam, session: ALTAppleAPISession) async throws -> [ALTAppID]
+    {
+        let timeout = OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 6.5, minimum: 2.0, reserveAfter: 2.5)
+        let teamBox = UncheckedBox(team)
+        let sessionBox = UncheckedBox(session)
+        let boxedResult = try await Self.withTimeout(seconds: timeout) {
+            let ids = try await ALTAppleAPI.shared.fetchAppIDs(for: teamBox.value, session: sessionBox.value)
+            return UncheckedBox(ids)
+        }
+        return boxedResult.value
+    }
+
+    private func downloadProfilesForTarget(
+        target: AppTarget,
+        portalAppIDs: [ALTAppID],
+        deviceType: ALTDeviceType,
+        team: ALTTeam,
+        session: ALTAppleAPISession,
+        allowRetry: Bool
+    ) async -> AppDownloadResult
+    {
+        var collected: [Data] = []
+        collected.reserveCapacity(portalAppIDs.count)
+
+        for appID in portalAppIDs {
+            var lastError: Error?
+            let maxAttempts = allowRetry ? 2 : 1
+
+            for attempt in 1...maxAttempts {
+                guard OvernightRefreshBudgetClock.shared.hasAtLeast(1.6) else {
+                    return AppDownloadResult(target: target, profiles: nil, failureReason: "budget_exhausted")
+                }
+
+                let perReqTimeout = OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 5.5, minimum: 1.6, reserveAfter: 1.0)
+                let appIDBox = UncheckedBox(appID)
+                let teamBox = UncheckedBox(team)
+                let sessionBox = UncheckedBox(session)
+                let deviceTypeBox = UncheckedBox(deviceType)
+
+                do {
+                    let profileData: Data = try await Self.withTimeout(seconds: perReqTimeout) {
+                        let profile = try await ALTAppleAPI.shared.downloadProvisioningProfile(
+                            for: appIDBox.value,
+                            isTeamProfile: true,
+                            deviceType: deviceTypeBox.value,
+                            team: teamBox.value,
+                            session: sessionBox.value
+                        )
+                        return profile.data
+                    }
+
+                    guard !profileData.isEmpty else {
+                        throw NSError(
+                            domain: "Stage1FastProfileHarvester",
+                            code: -10,
+                            userInfo: [NSLocalizedDescriptionKey: "Downloaded provisioning profile is empty"]
+                        )
+                    }
+                    collected.append(profileData)
+                    lastError = nil
+                    break
+                } catch {
+                    lastError = error
+                    if attempt < maxAttempts,
+                       !Self.isLikelyExpiredSessionError(error),
+                       OvernightRefreshBudgetClock.shared.hasAtLeast(3.2)
+                    {
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                        continue
+                    }
+                    break
+                }
+            }
+
+            if let err = lastError {
+                return AppDownloadResult(target: target, profiles: nil, failureReason: err.localizedDescription)
+            }
+        }
+
+        return AppDownloadResult(target: target, profiles: collected, failureReason: nil)
+    }
+
+    private func loadLocalActiveCertificateInfo() -> (derData: Data?, serial: String?)
+    {
+        let active = CertificateManager.shared.activeCertificate
+            ?? (try? CertificateManager.shared.loadActiveCertificate())
+        return (active?.certificate.x509.data, active?.serialNumber)
+    }
+
+    private func verifyCertificateMatchesLocal(
+        mobileProvisionData: Data,
+        localDerData: Data?,
+        localSerial: String?
+    ) -> CertVerifyOutcome
+    {
+        let normalizedLocalSerial = Self.normalizeSerial(localSerial)
+        guard localDerData != nil || !normalizedLocalSerial.isEmpty else {
+            return .skippedNoLocalCert
+        }
+
+        guard let plist = Self.extractEmbeddedPlist(from: mobileProvisionData),
+              let devCerts = plist["DeveloperCertificates"] as? [Data],
+              !devCerts.isEmpty else {
+            return .skippedNoLocalCert
+        }
+
+        if let localDer = localDerData, devCerts.contains(localDer) {
+            return .matched
+        }
+
+        if !normalizedLocalSerial.isEmpty {
+            for der in devCerts {
+                if let x509 = ALTX509Certificate(data: der),
+                   Self.normalizeSerial(x509.serialNumber) == normalizedLocalSerial {
+                    return .matched
+                }
+            }
+            let portalSerials = devCerts.compactMap { ALTX509Certificate(data: $0)?.serialNumber }
+            return .mismatch("local=\(normalizedLocalSerial), portal=\(portalSerials.joined(separator: ","))")
+        }
+
+        return .mismatch("der_not_in_profile_developer_certificates")
+    }
+
+    private static func extractEmbeddedPlist(from data: Data) -> [String: Any]?
+    {
+        let startMarker = Data("<plist".utf8)
+        let endMarker = Data("</plist>".utf8)
+        guard let startRange = data.range(of: startMarker),
+              let endRange = data.range(of: endMarker, in: startRange.lowerBound..<data.endIndex) else {
+            return nil
+        }
+        let slice = Data(data[startRange.lowerBound..<endRange.upperBound])
+        return (try? PropertyListSerialization.propertyList(from: slice, options: [], format: nil)) as? [String: Any]
+    }
+
+    private static func normalizeSerial(_ raw: String?) -> String
+    {
+        guard let raw else { return "" }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let stripped = String(trimmed.drop(while: { $0 == "0" }))
+        return stripped.isEmpty && !trimmed.isEmpty ? "0" : stripped
+    }
+
+    private func runSurgicalFallback(for missingTargets: [AppTarget]) async -> [PendingProfileBatch]
+    {
+        let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+        context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+        let managedApps: [InstalledApp] = await context.perform {
+            missingTargets.compactMap { try? context.existingObject(with: $0.objectID) as? InstalledApp }
+        }
+        guard !managedApps.isEmpty else { return [] }
+
+        let fallbackTimeout = OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 7.5, minimum: 2.5, reserveAfter: 1.5)
+        let appsBox = UncheckedBox(managedApps)
+        CellularRefreshManager.shared.stagedBatches = []
+
+        let gate = OneShotContinuationGate<Void>()
+        var runningOp: BackgroundRefreshAppsOperation?
+
+        let timerTask = Task {
+            try? await Task.sleep(nanoseconds: UInt64(fallbackTimeout * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            gate.resumeOnce(returning: ())
+        }
+        defer { timerTask.cancel() }
+
+        try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            gate.install(continuation)
+            do {
+                let op = try AppManager.shared.backgroundRefresh(appsBox.value, presentsNotifications: false) { _ in
+                    gate.resumeOnce(returning: ())
+                }
+                op.ignoresServerNotFoundError = true
+                runningOp = op
+            } catch {
+                gate.resumeOnce(returning: ())
+            }
+        }
+        runningOp?.cancel()
+
+        return CellularRefreshManager.shared.stagedBatches
+    }
+
+    private static func isLikelyExpiredSessionError(_ error: Error) -> Bool
+    {
+        if PipelineExecutor.isAppleSessionExpiredError(error) {
+            return true
+        }
+        let nsError = error as NSError
+        if [1100, 20101, 22400, 401].contains(nsError.code) {
+            return true
+        }
+        return Self.isLikelyExpiredSessionText(error.localizedDescription)
+    }
+
+    private static func isLikelyExpiredSessionText(_ text: String) -> Bool
+    {
+        let lower = text.lowercased()
+        return lower.contains("session")
+            || lower.contains("expired")
+            || lower.contains("not authenticated")
+            || lower.contains("unauthorized")
+            || lower.contains("1100")
+            || lower.contains("20101")
+            || lower.contains("22400")
+    }
+
+    private static func withTimeout<T: Sendable>(
+        seconds: TimeInterval,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T
+    {
+        let clamped = max(0.2, seconds)
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask {
+                try await operation()
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(clamped * 1_000_000_000))
+                throw TimeoutError.timedOut(clamped)
+            }
+            guard let first = try await group.next() else {
+                throw TimeoutError.timedOut(clamped)
+            }
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func formatElapsed(since start: CFAbsoluteTime) -> String
+    {
+        String(format: "%.2fs", CFAbsoluteTimeGetCurrent() - start)
+    }
+}
+
+@available(iOS 17.0, tvOS 17.0, *)
 struct InstallIPAIntent: AppIntent, ProgressReportingIntent
 {
     static var title: LocalizedStringResource = "Install IPA"
@@ -1923,8 +2510,6 @@ private extension RefreshAllAppsIntent
             )
         }
 
-        await Self.resetSharedURLSessionBounded(maxSeconds: 0.35)
-
         if !routeSnapshot.usesWifi {
             CellularRefreshManager.shared.isShortcutTwoStageMode = true
         }
@@ -1975,22 +2560,6 @@ private extension RefreshAllAppsIntent
         }
         defer {
             CellularRefreshManager.shared.isActivelyInjectingInBackground = false
-        }
-
-        if !anisettePrewarmTask.isCancelled {
-            let prewarmWaitGate = OneShotContinuationGate<Void>()
-            Task {
-                _ = await anisettePrewarmTask.result
-                prewarmWaitGate.resumeOnce(returning: ())
-            }
-            let prewarmTimer = Task {
-                try? await Task.sleep(nanoseconds: 850_000_000)
-                prewarmWaitGate.resumeOnce(returning: ())
-            }
-            try? await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-                prewarmWaitGate.install(cont)
-            }
-            prewarmTimer.cancel()
         }
 
         do {
@@ -2052,6 +2621,23 @@ private extension RefreshAllAppsIntent
 
     func executeSingleBackgroundRefreshAttempt(isFourGMode: Bool) async throws -> Bool
     {
+        if isFourGMode
+        {
+            let outcome = await Stage1FastProfileHarvester.shared.harvestAllActiveApps()
+            switch outcome
+            {
+            case .noActiveApps:
+                return false
+            case .completed(let batches, let totalCount, let partialCommit, let elapsed):
+                CellularRefreshManager.shared.stagedBatches = batches
+                debugLog("[RefreshAllAppsIntent] Stage 1 Fast-Path harvested \(batches.count)/\(totalCount) app(s) in \(String(format: "%.2fs", elapsed)) (partial=\(partialCommit)).")
+                return true
+            case .requiresFullFallback(let reason):
+                debugLog("[RefreshAllAppsIntent] Stage 1 Fast-Path delegating to standard backgroundRefresh (\(reason)).")
+                CellularRefreshManager.shared.stagedBatches = []
+            }
+        }
+
         let context = DatabaseManager.shared.persistentContainer.newBackgroundContext()
         context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
         let installedApps = await context.perform { InstalledApp.fetchAppsForRefreshingAll(in: context) }
