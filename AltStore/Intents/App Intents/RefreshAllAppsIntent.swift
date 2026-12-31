@@ -493,7 +493,7 @@ private enum NetworkRouteStabilizer
             {
                 status.hasWifiInterface = true
             }
-            else if name == "pdp_ip0" && isUsableIP
+            else if name.hasPrefix("pdp_ip") && isUsableIP
             {
                 status.hasCellularInterface = true
             }
@@ -1480,6 +1480,7 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
         let probeStart = CFAbsoluteTimeGetCurrent()
         var harvestedByBundleID: [String: PendingProfileBatch] = [:]
         var orderedBundleIDs: [String] = []
+        var didVerifyLocalCert = false
 
         var probeResult = await self.downloadProfilesForTarget(
             target: firstItem.target,
@@ -1520,6 +1521,7 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                 return .requiresFullFallback(reason: "certificate_mismatch: \(detail)")
             }
 
+            didVerifyLocalCert = true
             harvestedByBundleID[firstItem.target.bundleIdentifier] = PendingProfileBatch(
                 bundleID: firstItem.target.bundleIdentifier,
                 profiles: firstProfiles,
@@ -1535,8 +1537,9 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
 
         let remainingItems = Array(downloadable.dropFirst())
         var hitBudgetCutoff = false
+        var certMismatchReason: String?
 
-        if !remainingItems.isEmpty {
+        if !remainingItems.isEmpty && !Task.isCancelled {
             let fanoutStart = CFAbsoluteTimeGetCurrent()
             let teamBox = UncheckedBox(team)
             let sessionBox = UncheckedBox(session)
@@ -1548,7 +1551,7 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                 let limit = min(self.maxConcurrentDownloads, queued.count)
 
                 while nextIndex < limit {
-                    guard OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) else {
+                    guard !Task.isCancelled, OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) else {
                         hitBudgetCutoff = true
                         break
                     }
@@ -1559,6 +1562,9 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                     group.addTask {
                         if staggerIndex > 0 {
                             try? await Task.sleep(nanoseconds: UInt64(staggerIndex) * self.spawnStaggerNanoseconds)
+                        }
+                        guard !Task.isCancelled else {
+                            return AppDownloadResult(target: entry.target, profiles: nil, failureReason: "cancelled")
                         }
                         return await self.downloadProfilesForTarget(
                             target: entry.target,
@@ -1573,6 +1579,19 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
 
                 while let result = await group.next() {
                     if let profiles = result.profiles, !profiles.isEmpty {
+                        if !didVerifyLocalCert, let mainProfileData = profiles.first {
+                            let certCheck = self.verifyCertificateMatchesLocal(
+                                mobileProvisionData: mainProfileData,
+                                localDerData: localCertInfo.derData,
+                                localSerial: localCertInfo.serial ?? result.target.recordedCertSerial
+                            )
+                            if case .mismatch(let detail) = certCheck {
+                                certMismatchReason = detail
+                                group.cancelAll()
+                                break
+                            }
+                            didVerifyLocalCert = true
+                        }
                         harvestedByBundleID[result.target.bundleIdentifier] = PendingProfileBatch(
                             bundleID: result.target.bundleIdentifier,
                             profiles: profiles,
@@ -1586,10 +1605,13 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                     }
 
                     if nextIndex < queued.count {
-                        if OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) {
+                        if !Task.isCancelled && OvernightRefreshBudgetClock.shared.hasAtLeast(2.2) {
                             let entry = queued[nextIndex]
                             nextIndex += 1
                             group.addTask {
+                                guard !Task.isCancelled else {
+                                    return AppDownloadResult(target: entry.target, profiles: nil, failureReason: "cancelled")
+                                }
                                 return await self.downloadProfilesForTarget(
                                     target: entry.target,
                                     portalAppIDs: entry.appIDsBox.value,
@@ -1606,6 +1628,11 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
                 }
             }
 
+            if let mismatchDetail = certMismatchReason {
+                debugLog("[Stage1Fast] Certificate mismatch detected during fan-out (\(mismatchDetail)) -> delegating to full cert recovery.")
+                return .requiresFullFallback(reason: "certificate_mismatch: \(mismatchDetail)")
+            }
+
             debugLog("[Stage1Fast] Parallel fan-out finished \(harvestedByBundleID.count)/\(targets.count) app(s) in \(self.formatElapsed(since: fanoutStart)) (budgetCutoff=\(hitBudgetCutoff)).")
         }
 
@@ -1613,7 +1640,7 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
             return .requiresFullFallback(reason: "zero_profiles_harvested")
         }
 
-        if !fallbackTargets.isEmpty && !hitBudgetCutoff && OvernightRefreshBudgetClock.shared.hasAtLeast(6.5) {
+        if !Task.isCancelled && !fallbackTargets.isEmpty && !hitBudgetCutoff && OvernightRefreshBudgetClock.shared.hasAtLeast(6.5) {
             debugLog("[Stage1Fast] Running surgical fallback for \(fallbackTargets.count) remaining app(s)...")
             let recovered = await self.runSurgicalFallback(for: fallbackTargets)
             for batch in recovered {
@@ -1832,33 +1859,69 @@ private final class Stage1FastProfileHarvester: @unchecked Sendable
         }
         guard !managedApps.isEmpty else { return [] }
 
+        final class OpHolder: @unchecked Sendable {
+            private let lock = NSLock()
+            private var op: BackgroundRefreshAppsOperation?
+            private var cancelled = false
+
+            func set(_ operation: BackgroundRefreshAppsOperation) {
+                let shouldCancel: Bool = lock.withLock {
+                    op = operation
+                    return cancelled
+                }
+                if shouldCancel {
+                    operation.cancel()
+                }
+            }
+
+            func cancel() {
+                let target: BackgroundRefreshAppsOperation? = lock.withLock {
+                    cancelled = true
+                    return op
+                }
+                target?.cancel()
+            }
+        }
+
         let fallbackTimeout = OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 7.5, minimum: 2.5, reserveAfter: 1.5)
         let appsBox = UncheckedBox(managedApps)
         CellularRefreshManager.shared.stagedBatches = []
 
         let gate = OneShotContinuationGate<Void>()
-        var runningOp: BackgroundRefreshAppsOperation?
+        let opHolder = OpHolder()
 
         let timerTask = Task {
             try? await Task.sleep(nanoseconds: UInt64(fallbackTimeout * 1_000_000_000))
             guard !Task.isCancelled else { return }
+            opHolder.cancel()
             gate.resumeOnce(returning: ())
         }
-        defer { timerTask.cancel() }
+        defer {
+            timerTask.cancel()
+            opHolder.cancel()
+        }
 
-        try? await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            gate.install(continuation)
-            do {
-                let op = try AppManager.shared.backgroundRefresh(appsBox.value, presentsNotifications: false) { _ in
+        try? await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                gate.install(continuation)
+                guard !Task.isCancelled else {
+                    gate.resumeOnce(returning: ())
+                    return
+                }
+                do {
+                    let op = try AppManager.shared.backgroundRefresh(appsBox.value, presentsNotifications: false) { _ in
+                        gate.resumeOnce(returning: ())
+                    }
+                    op.ignoresServerNotFoundError = true
+                    opHolder.set(op)
+                } catch {
                     gate.resumeOnce(returning: ())
                 }
-                op.ignoresServerNotFoundError = true
-                runningOp = op
-            } catch {
-                gate.resumeOnce(returning: ())
             }
+        } onCancel: {
+            opHolder.cancel()
+            gate.resumeOnce(returning: ())
         }
-        runningOp?.cancel()
 
         return CellularRefreshManager.shared.stagedBatches
     }
@@ -2115,6 +2178,7 @@ struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, Predictab
             catch
             {
                 await StageTransitionKeepAlive.shared.end()
+                await AnisetteProvider.cancelActiveRaceSessions()
 
                 defaults.removeObject(forKey: Self.stage1StagedTimestampKey)
                 defaults.removeObject(forKey: Self.stage1NoStageCompleteTimestampKey)
@@ -2263,6 +2327,7 @@ private extension RefreshAllAppsIntent
                         )
                     )
                     await self.operationActor.operation?.cancel()
+                    await AnisetteProvider.cancelActiveRaceSessions()
                     workerTask.cancel()
                     return
                 }
@@ -2595,7 +2660,7 @@ private extension RefreshAllAppsIntent
                 CellularRefreshManager.shared.isActivelyInjectingInBackground = !isFourGMode
                 CellularRefreshManager.shared.stagedBatches = []
 
-                _ = try await self.executeSingleBackgroundRefreshAttempt(isFourGMode: isFourGMode)
+                _ = try await self.executeSingleBackgroundRefreshAttempt(isFourGMode: isFourGMode, attachProgress: false)
             }
 
             CellularRefreshManager.shared.isShortcutTwoStageMode = false
@@ -2619,7 +2684,7 @@ private extension RefreshAllAppsIntent
         }
     }
 
-    func executeSingleBackgroundRefreshAttempt(isFourGMode: Bool) async throws -> Bool
+    func executeSingleBackgroundRefreshAttempt(isFourGMode: Bool, attachProgress: Bool = true) async throws -> Bool
     {
         if isFourGMode
         {
@@ -2693,7 +2758,7 @@ private extension RefreshAllAppsIntent
 
                     operation.ignoresServerNotFoundError = isFourGMode
 
-                    if self.progress.completedUnitCount == 0 {
+                    if attachProgress && self.progress.completedUnitCount == 0 {
                         self.progress.addChild(operation.progress, withPendingUnitCount: 1)
                     }
 
