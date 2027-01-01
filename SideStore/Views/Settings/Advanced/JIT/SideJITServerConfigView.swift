@@ -8,6 +8,11 @@ import SwiftUI
 #if canImport(UIKit)
 import UIKit
 #endif
+#if !os(tvOS)
+import WebKit
+import Network
+import Compression
+#endif
 
 private enum SideJITCSSTheme {
     static let white = Color.white
@@ -977,3 +982,2155 @@ struct SideJITServerConfigView: View {
         }
     }
 }
+
+#if !os(tvOS)
+// MARK: - Trình cài đặt LocalDevVPN (1.3.0)
+
+private enum OldVPNTheme {
+    static let light = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 17/255, green: 19/255, blue: 31/255, alpha: 1.0)
+            : UIColor(red: 245/255, green: 248/255, blue: 255/255, alpha: 1.0)
+    }
+    static let white = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 27/255, green: 31/255, blue: 48/255, alpha: 1.0)
+            : UIColor.white
+    }
+    static let fieldBackground = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 36/255, green: 42/255, blue: 62/255, alpha: 1.0)
+            : UIColor(red: 245/255, green: 248/255, blue: 255/255, alpha: 1.0)
+    }
+    static let border = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(white: 1.0, alpha: 0.11)
+            : UIColor(red: 220/255, green: 226/255, blue: 236/255, alpha: 1.0)
+    }
+    static let textPrimary = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 243/255, green: 246/255, blue: 252/255, alpha: 1.0)
+            : UIColor(red: 15/255, green: 20/255, blue: 32/255, alpha: 1.0)
+    }
+    static let textSecondary = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 175/255, green: 186/255, blue: 210/255, alpha: 1.0)
+            : UIColor(red: 82/255, green: 92/255, blue: 112/255, alpha: 1.0)
+    }
+    static let blue = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 64/255, green: 156/255, blue: 255/255, alpha: 1.0)
+            : UIColor(red: 0/255, green: 122/255, blue: 255/255, alpha: 1.0)
+    }
+    static let red = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 255/255, green: 88/255, blue: 104/255, alpha: 1.0)
+            : UIColor(red: 220/255, green: 53/255, blue: 69/255, alpha: 1.0)
+    }
+
+    static func cg(_ color: UIColor, for trait: UITraitCollection) -> CGColor {
+        color.resolvedColor(with: trait).cgColor
+    }
+}
+
+private struct OldVPNPreset: Sendable {
+    let title: String
+    let bundleID: String
+    let adamId: String
+    let externalVersionId: String
+    let targetVersion: String
+    let manifestURL: String
+    let localFileName: String
+    let subtitle: String
+    
+    static let presets: [OldVPNPreset] = [
+        OldVPNPreset(
+            title: "LocalDevVPN",
+            bundleID: "com.jkcoxson.LocalDevVPN",
+            adamId: "6755608044",
+            externalVersionId: "888592485",
+            targetVersion: "1.3.0",
+            manifestURL: "https://ipaa.pages.dev/localdevvpn.plist",
+            localFileName: "LocalDevVPN.ipa",
+            subtitle: "Phiên bản 1.3.0 • ID 6755608044 • VerID 888592485"
+        ),
+        OldVPNPreset(
+            title: "Egern",
+            bundleID: "com.bytecrossing.Egern",
+            adamId: "1616105820",
+            externalVersionId: "894447625",
+            targetVersion: "2.21.0",
+            manifestURL: "https://ipaa.pages.dev/egern.plist",
+            localFileName: "Egern.ipa",
+            subtitle: "Phiên bản 2.21.0 • ID 1616105820 • VerID 894447625"
+        )
+    ]
+}
+
+private struct OldVPNAccount: Codable, Sendable {
+    let email: String
+    let storeFront: String
+}
+
+private struct OldVPNSinfItem: Codable, Sendable {
+    let id: Int
+    let sinfBase64: String
+}
+
+private struct OldVPNDownloadAsset: Codable, Sendable {
+    let downloadURL: String
+    let sinfs: [OldVPNSinfItem]
+    let metadataPlistBase64: String
+}
+
+private enum OldVPNStorage {
+    private static let accountKey = "oldvpn_apple_account_v2"
+    
+    static func loadAccount() -> OldVPNAccount? {
+        guard let data = UserDefaults.standard.data(forKey: accountKey) else { return nil }
+        return try? JSONDecoder().decode(OldVPNAccount.self, from: data)
+    }
+    
+    static func saveAccount(_ account: OldVPNAccount?) {
+        if let account, let data = try? JSONEncoder().encode(account) {
+            UserDefaults.standard.set(data, forKey: accountKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: accountKey)
+        }
+    }
+}
+
+private final class LocalVPNIPAHTTPServer: @unchecked Sendable {
+    static let shared = LocalVPNIPAHTTPServer()
+    
+    private let port: UInt16 = 48291
+    private let queue = DispatchQueue(label: "com.sidestore.oldvpn.httpserver", qos: .userInitiated)
+    private var listener: NWListener?
+    private var servedFiles: [String: URL] = [:]
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var idleWorkItem: DispatchWorkItem?
+    
+    var onDownloadCompleted: ((String) -> Void)?
+    
+    private init() {}
+    
+    func serve(fileURL: URL, as fileName: String) throws {
+        var startError: Error?
+        queue.sync {
+            self.servedFiles[fileName.lowercased()] = fileURL
+            if self.listener == nil {
+                do {
+                    let params = NWParameters.tcp
+                    params.allowLocalEndpointReuse = true
+                    guard let nwPort = NWEndpoint.Port(rawValue: self.port) else {
+                        throw NSError(domain: "LocalVPNIPAHTTPServer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Cổng 48291 không hợp lệ."])
+                    }
+                    let newListener = try NWListener(using: params, on: nwPort)
+                    newListener.newConnectionHandler = { [weak self] connection in
+                        self?.handleConnection(connection)
+                    }
+                    newListener.stateUpdateHandler = { [weak self] state in
+                        if case .failed = state {
+                            self?.listener?.cancel()
+                            self?.listener = nil
+                        }
+                    }
+                    newListener.start(queue: self.queue)
+                    self.listener = newListener
+                } catch {
+                    startError = error
+                }
+            }
+            self.scheduleIdleShutdown()
+        }
+        if let startError {
+            throw startError
+        }
+        beginBackgroundProtection()
+    }
+    
+    private func beginBackgroundProtection() {
+        DispatchQueue.main.async {
+            if self.backgroundTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(self.backgroundTaskID)
+                self.backgroundTaskID = .invalid
+            }
+            self.backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "LocalVPNIPAInstall") { [weak self] in
+                guard let self else { return }
+                self.queue.async {
+                    self.stopLocked()
+                }
+                if self.backgroundTaskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(self.backgroundTaskID)
+                    self.backgroundTaskID = .invalid
+                }
+            }
+        }
+    }
+    
+    private func scheduleIdleShutdown() {
+        idleWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.stopLocked()
+        }
+        idleWorkItem = item
+        queue.asyncAfter(deadline: .now() + 300, execute: item)
+    }
+    
+    private func stopLocked() {
+        listener?.cancel()
+        listener = nil
+        idleWorkItem?.cancel()
+        idleWorkItem = nil
+        DispatchQueue.main.async {
+            if self.backgroundTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(self.backgroundTaskID)
+                self.backgroundTaskID = .invalid
+            }
+        }
+    }
+    
+    private func handleConnection(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        receiveHTTPRequest(connection: connection, buffer: Data())
+    }
+    
+    private func receiveHTTPRequest(connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
+            guard let self else {
+                connection.cancel()
+                return
+            }
+            if error != nil {
+                connection.cancel()
+                return
+            }
+            var accumulated = buffer
+            if let data {
+                accumulated.append(data)
+            }
+            let delimiter = Data([13, 10, 13, 10])
+            if let range = accumulated.range(of: delimiter) {
+                let headerData = accumulated.subdata(in: 0..<range.lowerBound)
+                self.respond(to: headerData, on: connection)
+            } else if isComplete || accumulated.count > 65536 {
+                connection.cancel()
+            } else {
+                self.receiveHTTPRequest(connection: connection, buffer: accumulated)
+            }
+        }
+    }
+    
+    private func respond(to headerData: Data, on connection: NWConnection) {
+        scheduleIdleShutdown()
+        guard let requestText = String(data: headerData, encoding: .utf8) else {
+            sendSimpleError(400, "Bad Request", on: connection)
+            return
+        }
+        let lines = requestText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else {
+            sendSimpleError(400, "Bad Request", on: connection)
+            return
+        }
+        let parts = requestLine.split(separator: " ")
+        guard parts.count >= 2 else {
+            sendSimpleError(400, "Bad Request", on: connection)
+            return
+        }
+        let method = String(parts[0]).uppercased()
+        let rawPath = String(parts[1]).components(separatedBy: "?").first ?? ""
+        let fileName = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "/")).removingPercentEncoding ?? ""
+        
+        guard let fileURL = servedFiles[fileName.lowercased()],
+              let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+              let totalSize = (attrs[.size] as? NSNumber)?.int64Value,
+              totalSize > 0 else {
+            sendSimpleError(404, "Not Found", on: connection)
+            return
+        }
+        
+        var rangeHeader: String?
+        for line in lines.dropFirst() {
+            if let sep = line.firstIndex(of: ":") {
+                let key = line[..<sep].trimmingCharacters(in: .whitespaces).lowercased()
+                if key == "range" {
+                    rangeHeader = line[line.index(after: sep)...].trimmingCharacters(in: .whitespaces)
+                    break
+                }
+            }
+        }
+        
+        var startByte: Int64 = 0
+        var endByte: Int64 = totalSize - 1
+        var isPartial = false
+        
+        if let rangeHeader, rangeHeader.lowercased().hasPrefix("bytes=") {
+            let spec = String(rangeHeader.dropFirst(6)).components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? ""
+            let bounds = spec.split(separator: "-", omittingEmptySubsequences: false)
+            if bounds.count == 2 {
+                let sStr = String(bounds[0])
+                let eStr = String(bounds[1])
+                if !sStr.isEmpty, let s = Int64(sStr) {
+                    startByte = max(0, s)
+                    if !eStr.isEmpty, let e = Int64(eStr) {
+                        endByte = min(totalSize - 1, e)
+                    } else {
+                        endByte = totalSize - 1
+                    }
+                    isPartial = true
+                } else if !eStr.isEmpty, let suffix = Int64(eStr) {
+                    startByte = max(0, totalSize - suffix)
+                    endByte = totalSize - 1
+                    isPartial = true
+                }
+            }
+        }
+        
+        if startByte > endByte || startByte >= totalSize {
+            let resp = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(totalSize)\r\nConnection: close\r\n\r\n"
+            connection.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in
+                connection.cancel()
+            })
+            return
+        }
+        
+        let contentLength = endByte - startByte + 1
+        var responseHeader = isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
+        responseHeader += "Content-Type: application/octet-stream\r\n"
+        responseHeader += "Accept-Ranges: bytes\r\n"
+        responseHeader += "Content-Length: \(contentLength)\r\n"
+        if isPartial {
+            responseHeader += "Content-Range: bytes \(startByte)-\(endByte)/\(totalSize)\r\n"
+        }
+        responseHeader += "Connection: close\r\n\r\n"
+        
+        guard let headerBytes = responseHeader.data(using: .utf8) else {
+            connection.cancel()
+            return
+        }
+        
+        if method == "HEAD" {
+            connection.send(content: headerBytes, completion: .contentProcessed { _ in
+                connection.cancel()
+            })
+            return
+        }
+        
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else {
+            sendSimpleError(500, "Internal Server Error", on: connection)
+            return
+        }
+        do {
+            try handle.seek(toOffset: UInt64(startByte))
+        } catch {
+            try? handle.close()
+            sendSimpleError(500, "Internal Server Error", on: connection)
+            return
+        }
+        
+        let reachedEndOfFile = (endByte == totalSize - 1)
+        connection.send(content: headerBytes, completion: .contentProcessed { [weak self] error in
+            if error != nil {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+            self?.streamChunk(
+                handle: handle,
+                remaining: contentLength,
+                connection: connection,
+                fileName: fileName,
+                notifyComplete: reachedEndOfFile
+            )
+        })
+    }
+    
+    private func streamChunk(
+        handle: FileHandle,
+        remaining: Int64,
+        connection: NWConnection,
+        fileName: String,
+        notifyComplete: Bool
+    ) {
+        if remaining <= 0 {
+            try? handle.close()
+            connection.cancel()
+            if notifyComplete {
+                let cb = self.onDownloadCompleted
+                DispatchQueue.main.async {
+                    cb?(fileName)
+                }
+            }
+            return
+        }
+        let chunkSize = Int(min(remaining, 262_144))
+        let chunk: Data
+        do {
+            chunk = try handle.read(upToCount: chunkSize) ?? Data()
+        } catch {
+            try? handle.close()
+            connection.cancel()
+            return
+        }
+        if chunk.isEmpty {
+            try? handle.close()
+            connection.cancel()
+            return
+        }
+        let nextRemaining = remaining - Int64(chunk.count)
+        connection.send(content: chunk, completion: .contentProcessed { [weak self] error in
+            if error != nil {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+            self?.streamChunk(
+                handle: handle,
+                remaining: nextRemaining,
+                connection: connection,
+                fileName: fileName,
+                notifyComplete: notifyComplete
+            )
+        })
+    }
+    
+    private func sendSimpleError(_ code: Int, _ reason: String, on connection: NWConnection) {
+        let resp = "HTTP/1.1 \(code) \(reason)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        connection.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+}
+
+private enum IPASinfPatcher {
+    private static let crcTable: [UInt32] = {
+        (0..<256).map { i -> UInt32 in
+            var c = UInt32(i)
+            for _ in 0..<8 {
+                c = (c & 1) != 0 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1)
+            }
+            return c
+        }
+    }()
+    
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFFFFFF
+        for byte in data {
+            crc = crcTable[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8)
+        }
+        return crc ^ 0xFFFFFFFF
+    }
+    
+    private static func u16(_ data: Data, at offset: Int) -> UInt16 {
+        return UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+    }
+    
+    private static func u32(_ data: Data, at offset: Int) -> UInt32 {
+        return UInt32(data[offset])
+            | (UInt32(data[offset + 1]) << 8)
+            | (UInt32(data[offset + 2]) << 16)
+            | (UInt32(data[offset + 3]) << 24)
+    }
+    
+    private static func appendU16(_ out: inout Data, _ val: UInt16) {
+        out.append(UInt8(val & 0xFF))
+        out.append(UInt8((val >> 8) & 0xFF))
+    }
+    
+    private static func appendU32(_ out: inout Data, _ val: UInt32) {
+        out.append(UInt8(val & 0xFF))
+        out.append(UInt8((val >> 8) & 0xFF))
+        out.append(UInt8((val >> 16) & 0xFF))
+        out.append(UInt8((val >> 24) & 0xFF))
+    }
+    
+    private struct ZipEntryMeta {
+        let name: String
+        let method: UInt16
+        let compSize: UInt32
+        let uncompSize: UInt32
+        let localHeaderOffset: UInt32
+        let rawCDBytes: Data
+    }
+    
+    private static func inflateRawDeflate(_ compressed: Data, expectedSize: Int) -> Data? {
+        var capacity = max(expectedSize, 65536)
+        for _ in 0..<3 {
+            var dst = Data(count: capacity)
+            let decoded: Int = dst.withUnsafeMutableBytes { dstBuf in
+                compressed.withUnsafeBytes { srcBuf in
+                    guard let dstPtr = dstBuf.bindMemory(to: UInt8.self).baseAddress,
+                          let srcPtr = srcBuf.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                    return compression_decode_buffer(dstPtr, capacity, srcPtr, compressed.count, nil, COMPRESSION_ZLIB)
+                }
+            }
+            if decoded > 0 && decoded < capacity {
+                dst.count = decoded
+                return dst
+            }
+            if decoded == capacity && expectedSize == capacity {
+                return dst
+            }
+            capacity *= 4
+        }
+        return nil
+    }
+    
+    private static func extractEntryData(handle: FileHandle, entry: ZipEntryMeta) throws -> Data {
+        try handle.seek(toOffset: UInt64(entry.localHeaderOffset))
+        guard let lfh = try handle.read(upToCount: 30), lfh.count == 30, u32(lfh, at: 0) == 0x04034B50 else {
+            throw NSError(domain: "IPASinfPatcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Cấu trúc Local Header ZIP không hợp lệ."])
+        }
+        let nameLen = Int(u16(lfh, at: 26))
+        let extraLen = Int(u16(lfh, at: 28))
+        let dataOffset = UInt64(entry.localHeaderOffset) + 30 + UInt64(nameLen + extraLen)
+        try handle.seek(toOffset: dataOffset)
+        guard let raw = try handle.read(upToCount: Int(entry.compSize)) else {
+            throw NSError(domain: "IPASinfPatcher", code: 3, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu trong IPA."])
+        }
+        if entry.method == 0 {
+            return raw
+        } else if entry.method == 8 {
+            guard let inflated = inflateRawDeflate(raw, expectedSize: Int(entry.uncompSize)) else {
+                throw NSError(domain: "IPASinfPatcher", code: 4, userInfo: [NSLocalizedDescriptionKey: "Giải nén Manifest.plist thất bại."])
+            }
+            return inflated
+        } else {
+            throw NSError(domain: "IPASinfPatcher", code: 5, userInfo: [NSLocalizedDescriptionKey: "Phương thức nén ZIP không được hỗ trợ (\(entry.method))."])
+        }
+    }
+    
+    struct PatchResult: Sendable {
+        let sinfPaths: [String]
+        let hasMetadata: Bool
+    }
+    
+    static func patchInPlace(ipaURL: URL, sinfs: [OldVPNSinfItem], metadataPlistData: Data) throws -> PatchResult {
+        guard !sinfs.isEmpty else {
+            throw NSError(domain: "IPASinfPatcher", code: 10, userInfo: [NSLocalizedDescriptionKey: "Không nhận được dữ liệu SINF từ Apple nên không thể mở app sau khi cài."])
+        }
+        
+        let handle = try FileHandle(forUpdating: ipaURL)
+        defer { try? handle.close() }
+        
+        let fileSize = try handle.seekToEnd()
+        guard fileSize > 22 else {
+            throw NSError(domain: "IPASinfPatcher", code: 1, userInfo: [NSLocalizedDescriptionKey: "Tệp IPA tải về bị lỗi hoặc rỗng."])
+        }
+        
+        let tailLen = min(fileSize, 65557)
+        try handle.seek(toOffset: fileSize - tailLen)
+        guard let tail = try handle.read(upToCount: Int(tailLen)) else {
+            throw NSError(domain: "IPASinfPatcher", code: 6, userInfo: [NSLocalizedDescriptionKey: "Không đọc được cuối tệp IPA."])
+        }
+        
+        var eocdPos = -1
+        for i in stride(from: tail.count - 22, through: 0, by: -1) {
+            if u32(tail, at: i) == 0x06054B50 {
+                eocdPos = i
+                break
+            }
+        }
+        guard eocdPos >= 0 else {
+            throw NSError(domain: "IPASinfPatcher", code: 7, userInfo: [NSLocalizedDescriptionKey: "Không tìm thấy EOCD trong tệp IPA."])
+        }
+        
+        let cdSize = u32(tail, at: eocdPos + 12)
+        let cdOffset = u32(tail, at: eocdPos + 16)
+        
+        try handle.seek(toOffset: UInt64(cdOffset))
+        guard let cdBytes = try handle.read(upToCount: Int(cdSize)), cdBytes.count == Int(cdSize) else {
+            throw NSError(domain: "IPASinfPatcher", code: 8, userInfo: [NSLocalizedDescriptionKey: "Không đọc được Central Directory của IPA."])
+        }
+        
+        var entries: [ZipEntryMeta] = []
+        var cursor = 0
+        var appDir: String?
+        
+        while cursor + 46 <= cdBytes.count {
+            guard u32(cdBytes, at: cursor) == 0x02014B50 else { break }
+            let method = u16(cdBytes, at: cursor + 10)
+            let compSize = u32(cdBytes, at: cursor + 20)
+            let uncompSize = u32(cdBytes, at: cursor + 24)
+            let nameLen = Int(u16(cdBytes, at: cursor + 28))
+            let extraLen = Int(u16(cdBytes, at: cursor + 30))
+            let commentLen = Int(u16(cdBytes, at: cursor + 32))
+            let localOffset = u32(cdBytes, at: cursor + 42)
+            let entryTotalLen = 46 + nameLen + extraLen + commentLen
+            guard cursor + entryTotalLen <= cdBytes.count else { break }
+            
+            let nameData = cdBytes.subdata(in: (cursor + 46)..<(cursor + 46 + nameLen))
+            let name = String(data: nameData, encoding: .utf8) ?? ""
+            let rawCD = cdBytes.subdata(in: cursor..<(cursor + entryTotalLen))
+            let meta = ZipEntryMeta(name: name, method: method, compSize: compSize, uncompSize: uncompSize, localHeaderOffset: localOffset, rawCDBytes: rawCD)
+            entries.append(meta)
+            
+            if appDir == nil, name.hasPrefix("Payload/") {
+                let afterPayload = name.dropFirst("Payload/".count)
+                if let slashIdx = afterPayload.firstIndex(of: "/") {
+                    let topFolder = String(afterPayload[..<slashIdx])
+                    if topFolder.hasSuffix(".app") {
+                        appDir = "Payload/" + topFolder + "/"
+                    }
+                }
+            }
+            cursor += entryTotalLen
+        }
+        
+        guard let resolvedAppDir = appDir else {
+            throw NSError(domain: "IPASinfPatcher", code: 9, userInfo: [NSLocalizedDescriptionKey: "Không tìm thấy thư mục Payload/*.app trong IPA."])
+        }
+        
+        let manifestEntry = entries.first { $0.name == resolvedAppDir + "SC_Info/Manifest.plist" }
+        let infoPlistEntry = entries.first { $0.name == resolvedAppDir + "Info.plist" }
+        
+        func decodeSinf(_ item: OldVPNSinfItem) -> Data? {
+            let clean = item.sinfBase64.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty, let d = Data(base64Encoded: clean, options: .ignoreUnknownCharacters), !d.isEmpty else {
+                return nil
+            }
+            return d
+        }
+        
+        func resolveSinfData(forIndex idx: Int) -> Data? {
+            if let byId = sinfs.first(where: { $0.id == idx }), let d = decodeSinf(byId) {
+                return d
+            }
+            if idx < sinfs.count, let d = decodeSinf(sinfs[idx]) {
+                return d
+            }
+            if sinfs.count == 1, let first = sinfs.first {
+                return decodeSinf(first)
+            }
+            return nil
+        }
+        
+        func resolveSinfZipPath(_ rawPath: String) -> String {
+            let clean = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if clean.contains("/") {
+                return resolvedAppDir + clean
+            }
+            return resolvedAppDir + "SC_Info/" + clean
+        }
+        
+        var filesToAppend: [(String, Data)] = []
+        var injectedSinfPaths: [String] = []
+        var sinfPaths: [String] = []
+        var replicationPaths: [String] = []
+        
+        if let manifestEntry {
+            let manifestData = try extractEntryData(handle: handle, entry: manifestEntry)
+            if let plistObj = try PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any] {
+                if let paths = plistObj["SinfPaths"] as? [String] {
+                    sinfPaths = paths
+                }
+                if let repPaths = plistObj["SinfReplicationPaths"] as? [String] {
+                    replicationPaths = repPaths
+                }
+            }
+        }
+        
+        if !sinfPaths.isEmpty {
+            for (idx, path) in sinfPaths.enumerated() {
+                guard let sinfData = resolveSinfData(forIndex: idx) else { continue }
+                let fullPath = resolveSinfZipPath(path)
+                filesToAppend.append((fullPath, sinfData))
+                injectedSinfPaths.append(fullPath)
+            }
+            if !replicationPaths.isEmpty, let firstData = resolveSinfData(forIndex: 0) {
+                for repPath in replicationPaths {
+                    let fullPath = resolveSinfZipPath(repPath)
+                    if !injectedSinfPaths.contains(fullPath) {
+                        filesToAppend.append((fullPath, firstData))
+                        injectedSinfPaths.append(fullPath)
+                    }
+                }
+            }
+        } else if let sinfData = resolveSinfData(forIndex: 0),
+                  let infoPlistEntry {
+            let infoData = try extractEntryData(handle: handle, entry: infoPlistEntry)
+            if let infoObj = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
+               let executable = infoObj["CFBundleExecutable"] as? String {
+                let fullPath = resolvedAppDir + "SC_Info/" + executable + ".sinf"
+                filesToAppend.append((fullPath, sinfData))
+                injectedSinfPaths.append(fullPath)
+            }
+        }
+        
+        guard !injectedSinfPaths.isEmpty else {
+            throw NSError(domain: "IPASinfPatcher", code: 11, userInfo: [NSLocalizedDescriptionKey: "Giải mã/nhúng SINF thất bại (0 tệp SINF được ghi vào IPA)."])
+        }
+        
+        if !metadataPlistData.isEmpty {
+            filesToAppend.append(("iTunesMetadata.plist", metadataPlistData))
+        }
+        
+        let replaceSet = Set(filesToAppend.map { $0.0 })
+        var keptCD = Data()
+        var keptCount = 0
+        for entry in entries where !replaceSet.contains(entry.name) {
+            keptCD.append(entry.rawCDBytes)
+            keptCount += 1
+        }
+        
+        try handle.truncate(atOffset: UInt64(cdOffset))
+        try handle.seekToEnd()
+        
+        var writeOffset = cdOffset
+        var appendedCD = Data()
+        var appendedCount = 0
+        
+        for (name, payload) in filesToAppend {
+            let nameBytes = Data(name.utf8)
+            let crc = crc32(payload)
+            let size = UInt32(payload.count)
+            let localOffset = writeOffset
+            
+            var lfh = Data()
+            appendU32(&lfh, 0x04034B50)
+            appendU16(&lfh, 20)
+            appendU16(&lfh, 0)
+            appendU16(&lfh, 0)
+            appendU16(&lfh, 0)
+            appendU16(&lfh, 0x0021)
+            appendU32(&lfh, crc)
+            appendU32(&lfh, size)
+            appendU32(&lfh, size)
+            appendU16(&lfh, UInt16(nameBytes.count))
+            appendU16(&lfh, 0)
+            lfh.append(nameBytes)
+            
+            try handle.write(contentsOf: lfh)
+            try handle.write(contentsOf: payload)
+            writeOffset += UInt32(lfh.count) + size
+            
+            var cdh = Data()
+            appendU32(&cdh, 0x02014B50)
+            appendU16(&cdh, 0x0314)
+            appendU16(&cdh, 20)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0x0021)
+            appendU32(&cdh, crc)
+            appendU32(&cdh, size)
+            appendU32(&cdh, size)
+            appendU16(&cdh, UInt16(nameBytes.count))
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU32(&cdh, 0x81A40000)
+            appendU32(&cdh, localOffset)
+            cdh.append(nameBytes)
+            
+            appendedCD.append(cdh)
+            appendedCount += 1
+        }
+        
+        let newCDOffset = writeOffset
+        let finalCD = keptCD + appendedCD
+        let totalEntries = UInt16(keptCount + appendedCount)
+        
+        try handle.write(contentsOf: finalCD)
+        
+        var eocd = Data()
+        appendU32(&eocd, 0x06054B50)
+        appendU16(&eocd, 0)
+        appendU16(&eocd, 0)
+        appendU16(&eocd, totalEntries)
+        appendU16(&eocd, totalEntries)
+        appendU32(&eocd, UInt32(finalCD.count))
+        appendU32(&eocd, newCDOffset)
+        appendU16(&eocd, 0)
+        
+        try handle.write(contentsOf: eocd)
+        try handle.synchronize()
+        
+        return PatchResult(sinfPaths: injectedSinfPaths, hasMetadata: !metadataPlistData.isEmpty)
+    }
+}
+
+private final class OldVPNIPADownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let destinationURL: URL
+    private let onProgress: @Sendable (Double, Int64, Int64) -> Void
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var session: URLSession?
+    
+    init(destinationURL: URL, onProgress: @escaping @Sendable (Double, Int64, Int64) -> Void) {
+        self.destinationURL = destinationURL
+        self.onProgress = onProgress
+        super.init()
+    }
+    
+    func download(from url: URL) async throws -> URL {
+        return try await withCheckedThrowingContinuation { cont in
+            self.continuation = cont
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 60
+            cfg.timeoutIntervalForResource = 1800
+            let session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+            self.session = session
+            session.downloadTask(with: url).resume()
+        }
+    }
+    
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let fraction = totalBytesExpectedToWrite > 0 ? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) : 0
+        onProgress(fraction, totalBytesWritten, totalBytesExpectedToWrite)
+    }
+    
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        do {
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                try FileManager.default.removeItem(at: destinationURL)
+            }
+            try FileManager.default.moveItem(at: location, to: destinationURL)
+            continuation?.resume(returning: destinationURL)
+            continuation = nil
+        } catch {
+            continuation?.resume(throwing: error)
+            continuation = nil
+        }
+        session.finishTasksAndInvalidate()
+    }
+    
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            continuation?.resume(throwing: error)
+            continuation = nil
+            session.finishTasksAndInvalidate()
+        }
+    }
+}
+
+final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegate, UITextFieldDelegate {
+    private let webEngineURL = URL(string: "https://hoaanhdao.netlify.app/ipa")!
+    private var webView: WKWebView!
+    private var isEngineReady = false
+    private var engineReadyWaiters: [CheckedContinuation<Void, Error>] = []
+    private var isBusy = false
+    private var needs2FA = false
+    
+    private let scrollView = UIScrollView()
+    private let contentStack = UIStackView()
+    
+    // Login UI
+    private let loginCard = UIView()
+    private let emailField = UITextField()
+    private let passwordField = UITextField()
+    private let codeField = UITextField()
+    private let loginButton = UIButton(type: .system)
+    private let resetLoginButton = UIButton(type: .system)
+    private let loginStatusLabel = UILabel()
+    
+    // Logged-in UI
+    private let appsContainer = UIStackView()
+    private let accountEmailLabel = UILabel()
+    private let progressCard = UIView()
+    private let progressStatusLabel = UILabel()
+    private let progressBar = UIProgressView(progressViewStyle: .default)
+    private var installButtons: [UIButton] = []
+    
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Tải VPN Cũ"
+        view.backgroundColor = OldVPNTheme.light
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(closeTapped))
+        
+        setupHiddenWebEngine()
+        setupUI()
+        refreshModeUI()
+        
+        let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
+        tap.cancelsTouchesInView = false
+        view.addGestureRecognizer(tap)
+    }
+    
+    @objc private func closeTapped() {
+        dismiss(animated: true)
+    }
+    
+    @objc private func dismissKeyboard() {
+        view.endEditing(true)
+    }
+    
+    private func setupHiddenWebEngine() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        let userContent = WKUserContentController()
+        let hookScript = WKUserScript(source: Self.earlyHookJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        userContent.addUserScript(hookScript)
+        config.userContentController = userContent
+        
+        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+        wv.alpha = 0.001
+        wv.isUserInteractionEnabled = false
+        wv.navigationDelegate = self
+        view.addSubview(wv)
+        self.webView = wv
+        wv.load(URLRequest(url: webEngineURL))
+    }
+    
+    private func formatError(_ error: Error) -> String {
+        let nsErr = error as NSError
+        if let jsMsg = nsErr.userInfo["WKJavaScriptExceptionMessage"] as? String, !jsMsg.isEmpty {
+            return jsMsg
+        }
+        return error.localizedDescription
+    }
+    
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor in
+            do {
+                _ = try await webView.evaluateJavaScript(Self.bridgeBootstrapJS)
+                self.isEngineReady = true
+                let waiters = self.engineReadyWaiters
+                self.engineReadyWaiters.removeAll()
+                for w in waiters { w.resume() }
+            } catch {
+                let waiters = self.engineReadyWaiters
+                self.engineReadyWaiters.removeAll()
+                for w in waiters { w.resume(throwing: error) }
+            }
+        }
+    }
+    
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        failEngineWaiters(error)
+    }
+    
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        failEngineWaiters(error)
+    }
+    
+    private func failEngineWaiters(_ error: Error) {
+        let waiters = engineReadyWaiters
+        engineReadyWaiters.removeAll()
+        for w in waiters { w.resume(throwing: error) }
+    }
+    
+    private func ensureEngineReady() async throws {
+        if isEngineReady { return }
+        if !webView.isLoading {
+            webView.load(URLRequest(url: webEngineURL))
+        }
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            engineReadyWaiters.append(cont)
+        }
+    }
+    
+    private func setupUI() {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.keyboardDismissMode = .interactive
+        view.addSubview(scrollView)
+        
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        contentStack.axis = .vertical
+        contentStack.spacing = 14
+        scrollView.addSubview(contentStack)
+        
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 16),
+            contentStack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 16),
+            contentStack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -16),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -24)
+        ])
+        
+        buildLoginCard()
+        buildAppsContainer()
+        
+        contentStack.addArrangedSubview(loginCard)
+        contentStack.addArrangedSubview(appsContainer)
+    }
+    
+    private func styleCard(_ v: UIView) {
+        v.backgroundColor = OldVPNTheme.white
+        v.layer.cornerRadius = 16
+        v.layer.cornerCurve = .continuous
+        v.layer.borderWidth = 1.0
+        v.layer.borderColor = OldVPNTheme.cg(OldVPNTheme.border, for: traitCollection)
+    }
+    
+    private func styleTextField(_ tf: UITextField, placeholder: String, secure: Bool = false) {
+        tf.placeholder = placeholder
+        tf.isSecureTextEntry = secure
+        tf.font = UIFont.systemFont(ofSize: 16)
+        tf.textColor = OldVPNTheme.textPrimary
+        tf.backgroundColor = OldVPNTheme.fieldBackground
+        tf.layer.cornerRadius = 11
+        tf.layer.borderWidth = 1.0
+        tf.layer.borderColor = OldVPNTheme.cg(OldVPNTheme.border, for: traitCollection)
+        tf.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
+        tf.leftViewMode = .always
+        tf.autocorrectionType = .no
+        tf.autocapitalizationType = .none
+        tf.delegate = self
+        tf.heightAnchor.constraint(equalToConstant: 44).isActive = true
+    }
+    
+    private func buildLoginCard() {
+        styleCard(loginCard)
+        
+        let titleLbl = UILabel()
+        titleLbl.text = "Đăng nhập Apple ID"
+        titleLbl.font = UIFont.systemFont(ofSize: 18, weight: .bold)
+        titleLbl.textColor = OldVPNTheme.textPrimary
+        
+        let descLbl = UILabel()
+        descLbl.text = "Đăng nhập để tải bản cũ LocalDevVPN (1.3.0) và Egern (2.21.0) chính chủ App Store."
+        descLbl.font = UIFont.systemFont(ofSize: 13)
+        descLbl.textColor = OldVPNTheme.textSecondary
+        descLbl.numberOfLines = 0
+        
+        styleTextField(emailField, placeholder: "Email hoặc SĐT Apple ID")
+        emailField.keyboardType = .emailAddress
+        emailField.returnKeyType = .next
+        
+        styleTextField(passwordField, placeholder: "Mật khẩu Apple ID", secure: true)
+        passwordField.returnKeyType = .done
+        
+        styleTextField(codeField, placeholder: "Mã xác minh 2FA (6 chữ số)")
+        codeField.keyboardType = .numberPad
+        codeField.isHidden = true
+        
+        loginButton.setTitle("Đăng nhập", for: .normal)
+        loginButton.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+        loginButton.setTitleColor(.white, for: .normal)
+        loginButton.backgroundColor = OldVPNTheme.blue
+        loginButton.layer.cornerRadius = 12
+        loginButton.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        loginButton.addTarget(self, action: #selector(handleLoginTapped), for: .touchUpInside)
+        
+        resetLoginButton.setTitle("Nhập lại từ đầu", for: .normal)
+        resetLoginButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+        resetLoginButton.setTitleColor(OldVPNTheme.textSecondary, for: .normal)
+        resetLoginButton.isHidden = true
+        resetLoginButton.addTarget(self, action: #selector(handleReset2FATapped), for: .touchUpInside)
+        
+        loginStatusLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+        loginStatusLabel.textColor = OldVPNTheme.textSecondary
+        loginStatusLabel.numberOfLines = 0
+        
+        let stack = UIStackView(arrangedSubviews: [titleLbl, descLbl, emailField, passwordField, codeField, loginButton, resetLoginButton, loginStatusLabel])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.spacing = 12
+        loginCard.addSubview(stack)
+        
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: loginCard.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: loginCard.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: loginCard.trailingAnchor, constant: -16),
+            stack.bottomAnchor.constraint(equalTo: loginCard.bottomAnchor, constant: -16)
+        ])
+    }
+    
+    private func buildAppsContainer() {
+        appsContainer.axis = .vertical
+        appsContainer.spacing = 12
+        
+        let accountBar = UIView()
+        styleCard(accountBar)
+        
+        accountEmailLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+        accountEmailLabel.textColor = OldVPNTheme.textPrimary
+        accountEmailLabel.lineBreakMode = .byTruncatingMiddle
+        
+        let logoutBtn = UIButton(type: .system)
+        logoutBtn.setTitle("Đăng xuất", for: .normal)
+        logoutBtn.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+        logoutBtn.setTitleColor(OldVPNTheme.red, for: .normal)
+        logoutBtn.setContentHuggingPriority(.required, for: .horizontal)
+        logoutBtn.addTarget(self, action: #selector(handleLogoutTapped), for: .touchUpInside)
+        
+        let accRow = UIStackView(arrangedSubviews: [accountEmailLabel, logoutBtn])
+        accRow.translatesAutoresizingMaskIntoConstraints = false
+        accRow.axis = .horizontal
+        accRow.alignment = .center
+        accRow.spacing = 10
+        accountBar.addSubview(accRow)
+        
+        NSLayoutConstraint.activate([
+            accRow.topAnchor.constraint(equalTo: accountBar.topAnchor, constant: 12),
+            accRow.leadingAnchor.constraint(equalTo: accountBar.leadingAnchor, constant: 14),
+            accRow.trailingAnchor.constraint(equalTo: accountBar.trailingAnchor, constant: -14),
+            accRow.bottomAnchor.constraint(equalTo: accountBar.bottomAnchor, constant: -12)
+        ])
+        appsContainer.addArrangedSubview(accountBar)
+        
+        installButtons.removeAll()
+        for (idx, preset) in OldVPNPreset.presets.enumerated() {
+            let card = UIView()
+            styleCard(card)
+            
+            let nameLbl = UILabel()
+            nameLbl.text = preset.title
+            nameLbl.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+            nameLbl.textColor = OldVPNTheme.textPrimary
+            
+            let subLbl = UILabel()
+            subLbl.text = preset.subtitle
+            subLbl.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+            subLbl.textColor = OldVPNTheme.textSecondary
+            subLbl.numberOfLines = 2
+            
+            let textStack = UIStackView(arrangedSubviews: [nameLbl, subLbl])
+            textStack.axis = .vertical
+            textStack.spacing = 3
+            
+            let btn = UIButton(type: .system)
+            btn.tag = idx
+            btn.setTitle("Cài đặt", for: .normal)
+            btn.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+            btn.setTitleColor(.white, for: .normal)
+            btn.backgroundColor = OldVPNTheme.blue
+            btn.layer.cornerRadius = 15
+            btn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+            btn.setContentHuggingPriority(.required, for: .horizontal)
+            btn.addTarget(self, action: #selector(handleInstallPresetTapped(_:)), for: .touchUpInside)
+            installButtons.append(btn)
+            
+            let row = UIStackView(arrangedSubviews: [textStack, btn])
+            row.translatesAutoresizingMaskIntoConstraints = false
+            row.axis = .horizontal
+            row.alignment = .center
+            row.spacing = 12
+            card.addSubview(row)
+            
+            NSLayoutConstraint.activate([
+                row.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+                row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+                row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+                row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14)
+            ])
+            appsContainer.addArrangedSubview(card)
+        }
+        
+        styleCard(progressCard)
+        progressCard.isHidden = true
+        
+        progressStatusLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+        progressStatusLabel.textColor = OldVPNTheme.textPrimary
+        progressStatusLabel.numberOfLines = 0
+        
+        progressBar.progressTintColor = OldVPNTheme.blue
+        progressBar.progress = 0
+        
+        let pStack = UIStackView(arrangedSubviews: [progressStatusLabel, progressBar])
+        pStack.translatesAutoresizingMaskIntoConstraints = false
+        pStack.axis = .vertical
+        pStack.spacing = 8
+        progressCard.addSubview(pStack)
+        
+        NSLayoutConstraint.activate([
+            pStack.topAnchor.constraint(equalTo: progressCard.topAnchor, constant: 14),
+            pStack.leadingAnchor.constraint(equalTo: progressCard.leadingAnchor, constant: 14),
+            pStack.trailingAnchor.constraint(equalTo: progressCard.trailingAnchor, constant: -14),
+            pStack.bottomAnchor.constraint(equalTo: progressCard.bottomAnchor, constant: -14)
+        ])
+        appsContainer.addArrangedSubview(progressCard)
+    }
+    
+    private func refreshModeUI() {
+        if let acc = OldVPNStorage.loadAccount() {
+            loginCard.isHidden = true
+            appsContainer.isHidden = false
+            accountEmailLabel.text = "Apple ID: \(acc.email)"
+        } else {
+            loginCard.isHidden = false
+            appsContainer.isHidden = true
+            progressCard.isHidden = true
+        }
+    }
+    
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        if textField === emailField {
+            passwordField.becomeFirstResponder()
+        } else {
+            textField.resignFirstResponder()
+            handleLoginTapped()
+        }
+        return true
+    }
+    
+    @objc private func handleReset2FATapped() {
+        needs2FA = false
+        codeField.text = ""
+        codeField.isHidden = true
+        resetLoginButton.isHidden = true
+        loginButton.setTitle("Đăng nhập", for: .normal)
+        loginStatusLabel.text = ""
+    }
+    
+    @objc private func handleLogoutTapped() {
+        guard !isBusy else { return }
+        OldVPNStorage.saveAccount(nil)
+        handleReset2FATapped()
+        passwordField.text = ""
+        refreshModeUI()
+        isEngineReady = false
+        Task { @MainActor in
+            _ = try? await self.webView.evaluateJavaScript("try { localStorage.clear(); } catch(e) {}")
+            self.webView.load(URLRequest(url: self.webEngineURL))
+        }
+    }
+    
+    @objc private func handleLoginTapped() {
+        guard !isBusy else { return }
+        dismissKeyboard()
+        let email = (emailField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = passwordField.text ?? ""
+        let code = (codeField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        
+        guard !email.isEmpty, !password.isEmpty else {
+            loginStatusLabel.textColor = OldVPNTheme.red
+            loginStatusLabel.text = "Vui lòng nhập đầy đủ Apple ID và mật khẩu."
+            return
+        }
+        if needs2FA && code.count < 6 {
+            loginStatusLabel.textColor = OldVPNTheme.red
+            loginStatusLabel.text = "Vui lòng nhập đủ 6 chữ số mã xác minh 2FA."
+            return
+        }
+        
+        isBusy = true
+        loginButton.isEnabled = false
+        loginButton.alpha = 0.6
+        loginStatusLabel.textColor = OldVPNTheme.textSecondary
+        loginStatusLabel.text = "Đang kết nối SAP WASM & xác thực với Apple (lần đầu mất ~3-8 giây)..."
+        
+        Task { @MainActor in
+            defer {
+                self.isBusy = false
+                self.loginButton.isEnabled = true
+                self.loginButton.alpha = 1.0
+            }
+            do {
+                try await self.ensureEngineReady()
+                let raw = try await self.webView.callAsyncJavaScript(
+                    "return await window.__vpnBridge.login(email, password, code);",
+                    arguments: [
+                        "email": email,
+                        "password": password,
+                        "code": code
+                    ],
+                    in: nil,
+                    contentWorld: .page
+                )
+                guard let jsonStr = raw as? String,
+                      let data = jsonStr.data(using: .utf8),
+                      let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw NSError(domain: "OldVPN", code: 10, userInfo: [NSLocalizedDescriptionKey: "Phản hồi đăng nhập không hợp lệ."])
+                }
+                if (obj["ok"] as? Bool) == true {
+                    let finalEmail = (obj["email"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? email
+                    let storeFront = (obj["storeFront"] as? String) ?? "143441-1,29"
+                    OldVPNStorage.saveAccount(OldVPNAccount(email: finalEmail, storeFront: storeFront))
+                    self.needs2FA = false
+                    self.codeField.text = ""
+                    self.codeField.isHidden = true
+                    self.resetLoginButton.isHidden = true
+                    self.loginStatusLabel.text = ""
+                    self.refreshModeUI()
+                } else if (obj["needs2FA"] as? Bool) == true {
+                    self.needs2FA = true
+                    self.codeField.isHidden = false
+                    self.resetLoginButton.isHidden = false
+                    self.loginButton.setTitle("Xác nhận mã 2FA", for: .normal)
+                    self.loginStatusLabel.textColor = OldVPNTheme.blue
+                    self.loginStatusLabel.text = (obj["message"] as? String) ?? "Nhập mã xác minh 2FA (6 số) hiện trên thiết bị Apple."
+                    self.codeField.becomeFirstResponder()
+                } else {
+                    self.loginStatusLabel.textColor = OldVPNTheme.red
+                    self.loginStatusLabel.text = (obj["message"] as? String) ?? "Đăng nhập Apple ID thất bại."
+                }
+            } catch {
+                self.loginStatusLabel.textColor = OldVPNTheme.red
+                self.loginStatusLabel.text = "Lỗi: \(self.formatError(error))"
+            }
+        }
+    }
+    
+    @objc private func handleInstallPresetTapped(_ sender: UIButton) {
+        guard !isBusy, sender.tag < OldVPNPreset.presets.count else { return }
+        guard let account = OldVPNStorage.loadAccount() else {
+            refreshModeUI()
+            return
+        }
+        let preset = OldVPNPreset.presets[sender.tag]
+        installPreset(preset, account: account)
+    }
+    
+    private func setInstallBusy(_ busy: Bool) {
+        isBusy = busy
+        for b in installButtons {
+            b.isEnabled = !busy
+            b.alpha = busy ? 0.55 : 1.0
+        }
+    }
+    
+    private func updateProgress(_ text: String, fraction: Float? = nil, isError: Bool = false) {
+        progressCard.isHidden = false
+        progressStatusLabel.text = text
+        progressStatusLabel.textColor = isError ? OldVPNTheme.red : OldVPNTheme.textPrimary
+        if let fraction {
+            progressBar.isHidden = false
+            progressBar.setProgress(fraction, animated: true)
+        }
+    }
+    
+    private func installPreset(_ preset: OldVPNPreset, account: OldVPNAccount) {
+        setInstallBusy(true)
+        updateProgress("Đang xin liên kết tải & SINF từ Apple cho \(preset.title) \(preset.targetVersion)...", fraction: 0.12)
+        
+        Task { @MainActor in
+            defer { self.setInstallBusy(false) }
+            do {
+                try await self.ensureEngineReady()
+                let asset = try await self.requestDownloadAsset(
+                    account: account,
+                    adamId: preset.adamId,
+                    externalVersionId: preset.externalVersionId
+                )
+                
+                guard let cdnURL = URL(string: asset.downloadURL) else {
+                    throw NSError(domain: "OldVPN", code: 20, userInfo: [NSLocalizedDescriptionKey: "Link tải từ Apple không hợp lệ."])
+                }
+                
+                let localIPAURL = FileManager.default.temporaryDirectory.appendingPathComponent(preset.localFileName)
+                self.updateProgress("Đang tải \(preset.title) \(preset.targetVersion) từ Apple CDN...", fraction: 0.20)
+                
+                let downloader = OldVPNIPADownloader(destinationURL: localIPAURL) { [weak self] frac, written, total in
+                    let mbWritten = Double(written) / 1_048_576.0
+                    let mbTotal = Double(total) / 1_048_576.0
+                    let pct = Int(frac * 100)
+                    let mapped = Float(0.20 + frac * 0.65)
+                    Task { @MainActor [weak self] in
+                        if total > 0 {
+                            self?.updateProgress(String(format: "Đang tải %@: %d%% (%.1f / %.1f MB)", preset.title, pct, mbWritten, mbTotal), fraction: mapped)
+                        } else {
+                            self?.updateProgress(String(format: "Đang tải %@: %.1f MB...", preset.title, mbWritten), fraction: mapped)
+                        }
+                    }
+                }
+                _ = try await downloader.download(from: cdnURL)
+                
+                self.updateProgress("Đang nhúng \(asset.sinfs.count) tệp SINF & iTunesMetadata.plist...", fraction: 0.90)
+                let metadataData = Data(base64Encoded: asset.metadataPlistBase64, options: .ignoreUnknownCharacters) ?? Data()
+                let patchResult = try await Task.detached(priority: .userInitiated) {
+                    try IPASinfPatcher.patchInPlace(ipaURL: localIPAURL, sinfs: asset.sinfs, metadataPlistData: metadataData)
+                }.value
+                
+                self.updateProgress("Đã nhúng \(patchResult.sinfPaths.count) SINF\(patchResult.hasMetadata ? " + Metadata" : ""). Đang khởi chạy máy chủ cổng 48291...", fraction: 0.96)
+                LocalVPNIPAHTTPServer.shared.onDownloadCompleted = { [weak self] servedName in
+                    if servedName.caseInsensitiveCompare(preset.localFileName) == .orderedSame {
+                        self?.updateProgress("iOS đã cài xong \(preset.title) \(preset.targetVersion) (đã nhúng \(patchResult.sinfPaths.count) SINF)! Ra Màn hình chính để mở.", fraction: 1.0)
+                    }
+                }
+                try LocalVPNIPAHTTPServer.shared.serve(fileURL: localIPAURL, as: preset.localFileName)
+                
+                let itmsString = "itms-services://?action=download-manifest&url=\(preset.manifestURL)"
+                guard let itmsURL = URL(string: itmsString) else {
+                    throw NSError(domain: "OldVPN", code: 21, userInfo: [NSLocalizedDescriptionKey: "Link itms-services không hợp lệ."])
+                }
+                
+                self.updateProgress("Đã nhúng \(patchResult.sinfPaths.count) SINF\(patchResult.hasMetadata ? " + Metadata" : ""). Bấm \"Cài đặt\" trên hộp thoại iOS và giữ ứng dụng mở vài giây.", fraction: 1.0)
+                UIApplication.shared.open(itmsURL, options: [:], completionHandler: nil)
+            } catch {
+                self.updateProgress("Lỗi: \(self.formatError(error))", isError: true)
+            }
+        }
+    }
+    
+    private func countryCode(from storeFront: String) -> String? {
+        let prefix = storeFront.split(separator: "-").first.map(String.init) ?? ""
+        let map: [String: String] = [
+            "143441": "US", "143471": "VN", "143465": "CN", "143463": "HK",
+            "143462": "JP", "143470": "TW", "143466": "KR", "143464": "SG", "143444": "GB"
+        ]
+        return map[prefix]
+    }
+    
+    private func requestDownloadAsset(account: OldVPNAccount, adamId: String, externalVersionId: String?) async throws -> OldVPNDownloadAsset {
+        let preferredCountry = countryCode(from: account.storeFront) ?? "US"
+        let raw = try await webView.callAsyncJavaScript(
+            "return await window.__vpnBridge.download(adamId, extVerId, preferredCountry, email);",
+            arguments: [
+                "adamId": adamId,
+                "extVerId": externalVersionId ?? "",
+                "preferredCountry": preferredCountry,
+                "email": account.email
+            ],
+            in: nil,
+            contentWorld: .page
+        )
+        
+        guard let jsonStr = raw as? String,
+              let data = jsonStr.data(using: .utf8),
+              let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "OldVPN", code: 40, userInfo: [NSLocalizedDescriptionKey: "Phản hồi tải từ Apple không hợp lệ."])
+        }
+        
+        if (obj["tokenExpired"] as? Bool) == true {
+            OldVPNStorage.saveAccount(nil)
+            refreshModeUI()
+            throw NSError(domain: "OldVPN", code: 41, userInfo: [NSLocalizedDescriptionKey: "Phiên đăng nhập Apple đã hết hạn. Vui lòng đăng nhập lại."])
+        }
+        guard (obj["ok"] as? Bool) == true,
+              let assetDict = obj["asset"] as? [String: Any] else {
+            let msg = (obj["message"] as? String) ?? "Không lấy được link tải từ Apple."
+            throw NSError(domain: "OldVPN", code: 42, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        
+        let assetData = try JSONSerialization.data(withJSONObject: assetDict)
+        return try JSONDecoder().decode(OldVPNDownloadAsset.self, from: assetData)
+    }
+    
+    // MARK: - Hook fetch & XHR ngay từ lúc mở trang (giả lập lookup cho app bị xóa + bắt nguyên văn response Apple)
+    private static let earlyHookJS: String = #"""
+    (() => {
+      if (window.__vpnEarlyHooked) return;
+      window.__vpnEarlyHooked = true;
+      window.__vpnDownloadEvents = [];
+      window.__vpnAuthEvents = [];
+      window.__vpnLastAlert = "";
+
+      const MOCK_APPS = {
+        "6755608044": {
+          trackId: 6755608044,
+          trackName: "LocalDevVPN",
+          bundleId: "com.jkcoxson.LocalDevVPN",
+          version: "1.3.0",
+          sellerName: "jkcoxson",
+          artistName: "jkcoxson",
+          price: 0,
+          formattedPrice: "Free",
+          currency: "USD",
+          primaryGenreName: "Utilities",
+          minimumOsVersion: "15.0",
+          fileSizeBytes: "15000000",
+          artworkUrl60: "",
+          artworkUrl100: "",
+          artworkUrl512: "",
+          kind: "software",
+          wrapperType: "software",
+          trackViewUrl: "https://apps.apple.com/app/id6755608044"
+        },
+        "1616105820": {
+          trackId: 1616105820,
+          trackName: "Egern",
+          bundleId: "com.bytecrossing.Egern",
+          version: "2.21.0",
+          sellerName: "ByteCrossing",
+          artistName: "ByteCrossing",
+          price: 0,
+          formattedPrice: "Free",
+          currency: "USD",
+          primaryGenreName: "Utilities",
+          minimumOsVersion: "15.0",
+          fileSizeBytes: "56000000",
+          artworkUrl60: "",
+          artworkUrl100: "",
+          artworkUrl512: "",
+          kind: "software",
+          wrapperType: "software",
+          trackViewUrl: "https://apps.apple.com/app/id1616105820"
+        }
+      };
+
+      window.alert = (msg) => { window.__vpnLastAlert = String(msg || ""); };
+      window.confirm = () => true;
+
+      function detectMockAppId(urlStr) {
+        if (!urlStr) return null;
+        const low = urlStr.toLowerCase();
+        if (!low.includes("itunes.apple.com") && !low.includes("lookup") && !low.includes("search")) {
+          return null;
+        }
+        for (const id of Object.keys(MOCK_APPS)) {
+          if (urlStr.includes(id)) return id;
+        }
+        return null;
+      }
+
+      function recordNetworkPayload(targetUrl, status, rawText) {
+        if (!rawText) return;
+        const lowUrl = String(targetUrl || "").toLowerCase();
+        const lowBody = rawText.toLowerCase();
+        const rec = {
+          url: targetUrl || "",
+          status: status || 0,
+          rawText: rawText || "",
+          time: Date.now()
+        };
+
+        if (
+          lowUrl.includes("authenticate") ||
+          lowUrl.includes("/auth/v1/native") ||
+          lowBody.includes("passwordtoken") ||
+          lowBody.includes("dspersonid")
+        ) {
+          window.__vpnAuthEvents.push(rec);
+        }
+
+        if (
+          lowUrl.includes("volumestoredownloadproduct") ||
+          lowUrl.includes("buyproduct") ||
+          lowBody.includes("songlist") ||
+          lowBody.includes("sinfs") ||
+          lowBody.includes("mzstatic.com") ||
+          lowBody.includes("failuretype") ||
+          lowBody.includes("customermessage") ||
+          lowBody.includes("downloadurl")
+        ) {
+          window.__vpnDownloadEvents.push(rec);
+        }
+      }
+
+      async function maybePatchEmptyLookup(res, targetUrl, rawText) {
+        const mockId = detectMockAppId(targetUrl);
+        if (!mockId) return null;
+        const mockApp = MOCK_APPS[mockId];
+        const fallbackLookup = { resultCount: 1, results: [mockApp] };
+
+        try {
+          const parsed = JSON.parse(rawText);
+          if (parsed && Array.isArray(parsed.results)) {
+            if (parsed.results.length > 0) return null;
+            return new Response(JSON.stringify(fallbackLookup), {
+              status: 200,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+          if (parsed && typeof parsed.text === "string") {
+            let inner = null;
+            try { inner = JSON.parse(parsed.text); } catch (_) {}
+            if (inner && Array.isArray(inner.results) && inner.results.length > 0) {
+              return null;
+            }
+            const patched = {
+              ...parsed,
+              status: 200,
+              ok: true,
+              text: JSON.stringify(fallbackLookup)
+            };
+            if (patched.json !== undefined) patched.json = fallbackLookup;
+            if (patched.data !== undefined && typeof patched.data === "object") patched.data = fallbackLookup;
+            return new Response(JSON.stringify(patched), {
+              status: 200,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+        } catch (_) {
+          if (!res.ok) {
+            return new Response(JSON.stringify(fallbackLookup), {
+              status: 200,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+        }
+        return null;
+      }
+
+      const origFetch = window.fetch.bind(window);
+      window.fetch = async function(input, init) {
+        let reqUrl = "";
+        let reqTarget = "";
+        try {
+          reqUrl = typeof input === "string" ? input : (input && input.url) || "";
+          if (init && typeof init.body === "string" && init.body.trim().startsWith("{")) {
+            const parsedBody = JSON.parse(init.body);
+            if (parsedBody && typeof parsedBody.url === "string") {
+              reqTarget = parsedBody.url;
+            }
+          }
+        } catch (_) {}
+
+        const res = await origFetch(input, init);
+        const effectiveUrl = reqTarget || reqUrl;
+
+        try {
+          const mockId = detectMockAppId(effectiveUrl);
+          if (mockId) {
+            const textCopy = await res.clone().text();
+            const patched = await maybePatchEmptyLookup(res, effectiveUrl, textCopy);
+            if (patched) return patched;
+          }
+        } catch (_) {}
+
+        try {
+          res.clone().text().then(rawText => {
+            recordNetworkPayload(effectiveUrl, res.status, rawText);
+          }).catch(() => {});
+        } catch (_) {}
+
+        return res;
+      };
+
+      const origOpen = XMLHttpRequest.prototype.open;
+      const origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__vpnUrl = url;
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function(body) {
+        let target = this.__vpnUrl || "";
+        try {
+          if (typeof body === "string" && body.trim().startsWith("{")) {
+            const j = JSON.parse(body);
+            if (j && typeof j.url === "string") target = j.url;
+          }
+        } catch (_) {}
+        this.addEventListener("load", () => {
+          try {
+            recordNetworkPayload(target, this.status, this.responseText || "");
+          } catch (_) {}
+        });
+        return origSend.apply(this, arguments);
+      };
+    })();
+    """#
+    
+    // MARK: - Bridge JS điều khiển trực tiếp app.js & sap-signer.js trên hoaanhdao.netlify.app/ipa
+    private static let bridgeBootstrapJS: String = #"""
+    (() => {
+      if (window.__vpnBridge) return "ready";
+
+      const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+      function escapeXml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+      }
+
+      function utf8ToBase64(str) {
+        const bytes = new TextEncoder().encode(str);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin);
+      }
+
+      function safeBase64Decode(b64) {
+        try {
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return new TextDecoder("utf-8").decode(bytes);
+        } catch (_) {
+          return "";
+        }
+      }
+
+      function bytesToBase64(bytes) {
+        let bin = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          const sub = bytes.slice(i, i + chunk);
+          bin += String.fromCharCode.apply(null, sub);
+        }
+        return btoa(bin);
+      }
+
+      function serializePlistValue(v) {
+        if (v === null || v === undefined) return "<string></string>";
+        if (typeof v === "boolean") return v ? "<true/>" : "<false/>";
+        if (typeof v === "number") {
+          return Number.isInteger(v) ? `<integer>${v}</integer>` : `<real>${v}</real>`;
+        }
+        if (v && typeof v === "object" && v.type === "Buffer" && Array.isArray(v.data)) {
+          return `<data>${bytesToBase64(v.data)}</data>`;
+        }
+        if (Array.isArray(v)) {
+          return `<array>${v.map(serializePlistValue).join("")}</array>`;
+        }
+        if (typeof v === "object") {
+          let inner = "";
+          for (const [k, val] of Object.entries(v)) {
+            if (val === undefined || val === null) continue;
+            inner += `<key>${escapeXml(k)}</key>${serializePlistValue(val)}`;
+          }
+          return `<dict>${inner}</dict>`;
+        }
+        return `<string>${escapeXml(v)}</string>`;
+      }
+
+      function parsePlistNode(node) {
+        if (!node) return null;
+        switch (node.tagName) {
+          case "dict": {
+            const obj = {};
+            const ch = Array.from(node.children);
+            for (let i = 0; i < ch.length; i += 2) {
+              if (ch[i] && ch[i].tagName === "key") {
+                obj[ch[i].textContent] = parsePlistNode(ch[i + 1]);
+              }
+            }
+            return obj;
+          }
+          case "array":
+            return Array.from(node.children).map(parsePlistNode);
+          case "string":
+          case "date":
+            return node.textContent || "";
+          case "data":
+            return (node.textContent || "").replace(/\s+/g, "");
+          case "integer":
+            return parseInt(node.textContent || "0", 10);
+          case "real":
+            return parseFloat(node.textContent || "0");
+          case "true":
+            return true;
+          case "false":
+            return false;
+          default:
+            return node.textContent || "";
+        }
+      }
+
+      function parsePlistXml(xmlText) {
+        if (!xmlText || !xmlText.includes("<plist")) return { doc: null, plist: null };
+        const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+        if (doc.querySelector("parsererror")) return { doc: null, plist: null };
+        const root = doc.querySelector("plist");
+        if (!root || !root.firstElementChild) return { doc: null, plist: null };
+        return { doc, plist: parsePlistNode(root.firstElementChild) };
+      }
+
+      function extractRecord(rec) {
+        let xmlText = "";
+        let plistObj = null;
+        let headers = {};
+        let rawJson = null;
+
+        try {
+          rawJson = JSON.parse(rec.rawText);
+          if (rawJson && typeof rawJson === "object") {
+            if (typeof rawJson.text === "string") xmlText = rawJson.text;
+            else if (typeof rawJson.body === "string") xmlText = rawJson.body;
+            else if (typeof rawJson.xml === "string") xmlText = rawJson.xml;
+            else if (typeof rawJson.bodyBase64 === "string") xmlText = safeBase64Decode(rawJson.bodyBase64);
+            else if (typeof rawJson.base64 === "string") xmlText = safeBase64Decode(rawJson.base64);
+
+            if (rawJson.plist && typeof rawJson.plist === "object") plistObj = rawJson.plist;
+            else if (rawJson.songList || rawJson.passwordToken || rawJson.failureType) plistObj = rawJson;
+
+            if (rawJson.headers && typeof rawJson.headers === "object") headers = rawJson.headers;
+          }
+        } catch (_) {
+          xmlText = rec.rawText || "";
+        }
+
+        const parsed = parsePlistXml(xmlText);
+        return {
+          doc: parsed.doc,
+          plist: parsed.plist || plistObj,
+          headers,
+          rawJson
+        };
+      }
+
+      function extractSinfBase64(item) {
+        if (!item) return "";
+        if (typeof item === "string") return item.replace(/\s+/g, "");
+        const val = item.sinf !== undefined ? item.sinf : (item.sinfBase64 !== undefined ? item.sinfBase64 : item);
+        if (typeof val === "string") return val.replace(/\s+/g, "");
+        if (val && typeof val === "object") {
+          if (typeof val.data === "string") return val.data.replace(/\s+/g, "");
+          if (typeof val.base64 === "string") return val.base64.replace(/\s+/g, "");
+          if (typeof val.__data === "string") return val.__data.replace(/\s+/g, "");
+          if (Array.isArray(val.data)) return bytesToBase64(val.data);
+          if (val instanceof Uint8Array) return bytesToBase64(val);
+          if (Array.isArray(val)) return bytesToBase64(val);
+        }
+        return "";
+      }
+
+      function extractMetadataPlistBase64(doc, fallbackObj, email) {
+        const ser = new XMLSerializer();
+        let dictXml = null;
+        if (doc) {
+          const keys = Array.from(doc.getElementsByTagName("key"));
+          for (const k of keys) {
+            if (k.textContent === "metadata" && k.nextElementSibling && k.nextElementSibling.tagName === "dict") {
+              dictXml = ser.serializeToString(k.nextElementSibling);
+              break;
+            }
+          }
+        }
+        if (!dictXml && fallbackObj && typeof fallbackObj === "object") {
+          dictXml = serializePlistValue(fallbackObj);
+        }
+        if (!dictXml) return "";
+        if (email && !dictXml.includes("<key>apple-id</key>")) {
+          const extra = `<key>apple-id</key><string>${escapeXml(email)}</string><key>userName</key><string>${escapeXml(email)}</string>`;
+          dictXml = dictXml.replace(/<\/dict>\s*$/, extra + "</dict>");
+        }
+        const full = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${dictXml}\n</plist>`;
+        return utf8ToBase64(full);
+      }
+
+      function extractAssetFromEvents(events, email) {
+        let tokenExpired = false;
+        let lastFailure = null;
+        let saw9610 = false;
+
+        for (let i = events.length - 1; i >= 0; i--) {
+          const { doc, plist, rawJson } = extractRecord(events[i]);
+
+          if (plist) {
+            const song = Array.isArray(plist.songList) ? plist.songList[0] : null;
+            const songUrl = song && (song.URL || song.url);
+            if (song && songUrl) {
+              const sinfs = Array.isArray(song.sinfs)
+                ? song.sinfs.map((s, idx) => ({
+                    id: Number(s && s.id !== undefined ? s.id : idx),
+                    sinfBase64: extractSinfBase64(s)
+                  })).filter(s => s.sinfBase64.length > 0)
+                : [];
+              const metadataPlistBase64 = extractMetadataPlistBase64(doc, song.metadata, email);
+              return {
+                asset: {
+                  downloadURL: String(songUrl),
+                  sinfs,
+                  metadataPlistBase64
+                }
+              };
+            }
+
+            const ft = String(plist.failureType || "");
+            if (ft === "2034" || ft === "2042") {
+              tokenExpired = true;
+            } else if (ft === "9610") {
+              saw9610 = true;
+            } else if (ft && !lastFailure) {
+              lastFailure = String(plist.customerMessage || `Apple báo lỗi (${ft})`);
+            } else if (!lastFailure && typeof plist.customerMessage === "string" && plist.customerMessage && !plist.customerMessage.startsWith("AMD-Action:")) {
+              lastFailure = plist.customerMessage;
+            }
+          }
+
+          if (rawJson && typeof rawJson.downloadURL === "string" && rawJson.downloadURL.startsWith("http")) {
+            const sinfs = Array.isArray(rawJson.sinfs)
+              ? rawJson.sinfs.map((s, idx) => ({
+                  id: Number(s && s.id !== undefined ? s.id : idx),
+                  sinfBase64: extractSinfBase64(s)
+                })).filter(s => s.sinfBase64.length > 0)
+              : [];
+            return {
+              asset: {
+                downloadURL: rawJson.downloadURL,
+                sinfs,
+                metadataPlistBase64: rawJson.metadataPlistBase64 || extractMetadataPlistBase64(doc, rawJson.metadata, email)
+              }
+            };
+          }
+        }
+
+        if (tokenExpired) return { tokenExpired: true };
+        if (lastFailure) return { failure: lastFailure };
+        if (saw9610) return { failure: "Tài khoản Apple ID này chưa từng tải/mua ứng dụng này trên App Store (lỗi 9610).", is9610: true };
+        return {};
+      }
+
+      function setInputValue(el, val) {
+        if (!el) return;
+        el.value = val;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+
+      function isAccountOnline() {
+        const dot = document.getElementById("accountDot");
+        return Boolean(dot && !dot.classList.contains("offline"));
+      }
+
+      function clickTab(name) {
+        const btn = document.querySelector(`.tab[data-tab="${name}"]`);
+        if (btn) btn.click();
+      }
+
+      function submitForm(form) {
+        if (!form) return;
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      }
+
+      window.__vpnBridge = {
+        async login(email, password, code) {
+          try {
+            clickTab("account");
+            const form = document.getElementById("loginForm");
+            const emailEl = document.getElementById("loginEmail");
+            const passEl = document.getElementById("loginPassword");
+            const codeEl = document.getElementById("loginCode");
+            const codeGroup = document.getElementById("loginCodeGroup");
+            const loginBtn = document.getElementById("loginBtn");
+            const cancel2faBtn = document.getElementById("cancel2faBtn");
+            const statusEl = document.getElementById("loginStatus");
+
+            if (!form || !emailEl || !passEl || !loginBtn) {
+              return JSON.stringify({ ok: false, message: "Trang web chưa tải xong giao diện đăng nhập." });
+            }
+
+            if (!code && cancel2faBtn && !cancel2faBtn.classList.contains("hidden")) {
+              cancel2faBtn.click();
+              await sleep(100);
+            }
+
+            const wasOnline = isAccountOnline();
+            const prevAuthCount = (window.__vpnAuthEvents || []).length;
+            const prevStatus = (statusEl && statusEl.textContent) || "";
+            window.__vpnLastAlert = "";
+
+            setInputValue(emailEl, email);
+            setInputValue(passEl, password);
+            if (codeEl) setInputValue(codeEl, code || "");
+
+            submitForm(form);
+
+            let sawBusy = false;
+            const deadline = Date.now() + 55000;
+            while (Date.now() < deadline) {
+              await sleep(250);
+
+              const busy = Boolean(loginBtn.disabled);
+              if (busy) sawBusy = true;
+
+              const authEvents = (window.__vpnAuthEvents || []).slice(prevAuthCount);
+              for (let i = authEvents.length - 1; i >= 0; i--) {
+                const { plist, headers } = extractRecord(authEvents[i]);
+                if (plist && plist.passwordToken && plist.dsPersonId) {
+                  await sleep(350);
+                  const accInfo = plist.accountInfo || {};
+                  const sf = (headers && (headers["x-set-apple-store-front"] || headers["X-Set-Apple-Store-Front"])) || "143441-1,29";
+                  return JSON.stringify({
+                    ok: true,
+                    email: accInfo.appleId || email,
+                    storeFront: String(sf)
+                  });
+                }
+              }
+
+              if (!code && codeGroup && !codeGroup.classList.contains("hidden") && !busy) {
+                const msg = (statusEl && statusEl.textContent && statusEl.textContent.trim()) || "Apple đã gửi mã 2FA (6 số) tới thiết bị tin cậy của bạn.";
+                return JSON.stringify({ ok: false, needs2FA: true, message: msg });
+              }
+
+              if (!wasOnline && isAccountOnline() && !busy) {
+                return JSON.stringify({ ok: true, email, storeFront: "143441-1,29" });
+              }
+
+              const curStatus = (statusEl && statusEl.textContent && statusEl.textContent.trim()) || "";
+              if (!busy && (sawBusy || authEvents.length > 0 || (curStatus && curStatus !== prevStatus))) {
+                if (curStatus && !/đang|loading|chờ|kết nối|khởi tạo/i.test(curStatus)) {
+                  if (/thành công|đã đăng nhập/i.test(curStatus) && isAccountOnline()) {
+                    return JSON.stringify({ ok: true, email, storeFront: "143441-1,29" });
+                  }
+                  if (!code && codeGroup && !codeGroup.classList.contains("hidden")) {
+                    return JSON.stringify({ ok: false, needs2FA: true, message: curStatus });
+                  }
+                  return JSON.stringify({ ok: false, needs2FA: false, message: curStatus });
+                }
+                if (window.__vpnLastAlert) {
+                  return JSON.stringify({ ok: false, needs2FA: false, message: window.__vpnLastAlert });
+                }
+              }
+            }
+
+            const finalStatus = (statusEl && statusEl.textContent && statusEl.textContent.trim()) || "";
+            return JSON.stringify({
+              ok: false,
+              message: finalStatus || "Quá thời gian phản hồi từ Apple. Vui lòng thử lại."
+            });
+          } catch (err) {
+            return JSON.stringify({ ok: false, message: (err && err.message) ? err.message : String(err) });
+          }
+        },
+
+        async download(adamId, extVerId, preferredCountry, email) {
+          try {
+            if (!isAccountOnline()) {
+              return JSON.stringify({ ok: false, tokenExpired: true, message: "Phiên đăng nhập Apple đã hết hạn." });
+            }
+
+            clickTab("search");
+            const searchForm = document.getElementById("searchForm");
+            const searchInput = document.getElementById("searchInput");
+            const countrySelect = document.getElementById("countrySelect");
+            const platformSelect = document.getElementById("platformSelect");
+            const searchBtn = document.getElementById("searchBtn");
+            const searchResults = document.getElementById("searchResults");
+            const detailSection = document.getElementById("appDetailSection");
+            const manualInput = document.getElementById("manualVersionInput");
+            const manualBtn = document.getElementById("manualDownloadBtn");
+            const latestBtn = document.getElementById("downloadLatestBtn");
+            const searchStatus = document.getElementById("searchStatus");
+            const versionStatus = document.getElementById("versionStatus");
+            const resultCard = document.getElementById("downloadResultCard");
+            const resultBody = document.getElementById("downloadResultBody");
+
+            if (!searchForm || !searchInput || !detailSection) {
+              return JSON.stringify({ ok: false, message: "Trang web chưa sẵn sàng để tìm ứng dụng." });
+            }
+
+            if (platformSelect) setInputValue(platformSelect, "software");
+
+            const countriesToTry = [];
+            if (preferredCountry) countriesToTry.push(preferredCountry);
+            if (!countriesToTry.includes("US")) countriesToTry.push("US");
+            if (!countriesToTry.includes("VN")) countriesToTry.push("VN");
+
+            let openedDetail = false;
+            for (const c of countriesToTry) {
+              if (countrySelect) {
+                const hasOpt = Array.from(countrySelect.options).some(o => o.value === c);
+                setInputValue(countrySelect, hasOpt ? c : "US");
+              }
+              detailSection.classList.add("hidden");
+              if (searchResults) searchResults.innerHTML = "";
+              setInputValue(searchInput, String(adamId));
+              submitForm(searchForm);
+
+              const searchDeadline = Date.now() + 15000;
+              while (Date.now() < searchDeadline) {
+                await sleep(250);
+                if (!detailSection.classList.contains("hidden")) {
+                  openedDetail = true;
+                  break;
+                }
+                if (searchResults && searchResults.children.length > 0 && (!searchBtn || !searchBtn.disabled)) {
+                  const first = searchResults.firstElementChild;
+                  const clickTarget = first.querySelector("button") || first;
+                  clickTarget.click();
+                  await sleep(450);
+                  if (!detailSection.classList.contains("hidden")) {
+                    openedDetail = true;
+                    break;
+                  }
+                }
+                if (searchBtn && !searchBtn.disabled && searchStatus && /không tìm thấy|lỗi/i.test(searchStatus.textContent || "")) {
+                  break;
+                }
+              }
+              if (openedDetail) break;
+            }
+
+            if (!openedDetail) {
+              const msg = (searchStatus && searchStatus.textContent && searchStatus.textContent.trim()) || "Không mở được thông tin ứng dụng trên App Store.";
+              return JSON.stringify({ ok: false, message: msg });
+            }
+
+            await sleep(400);
+
+            if (resultCard) resultCard.classList.add("hidden");
+            if (resultBody) resultBody.innerHTML = "";
+            const prevVersionText = (versionStatus && versionStatus.textContent) || "";
+            const prevSearchText = (searchStatus && searchStatus.textContent) || "";
+            const prevDlCount = (window.__vpnDownloadEvents || []).length;
+            window.__vpnLastAlert = "";
+
+            const actionBtn = extVerId ? manualBtn : latestBtn;
+            if (extVerId && manualInput) {
+              setInputValue(manualInput, String(extVerId));
+            }
+            if (!actionBtn) {
+              return JSON.stringify({ ok: false, message: "Không tìm thấy nút tải trên trang." });
+            }
+            actionBtn.click();
+
+            const dlDeadline = Date.now() + 65000;
+            let sawBusy = false;
+            let lastNonFatalError = null;
+            let doneQuietAt = 0;
+
+            while (Date.now() < dlDeadline) {
+              await sleep(300);
+              const busy = Boolean(actionBtn.disabled);
+              if (busy) {
+                sawBusy = true;
+                doneQuietAt = 0;
+              }
+
+              const events = (window.__vpnDownloadEvents || []).slice(prevDlCount);
+              const extracted = extractAssetFromEvents(events, email);
+
+              if (extracted.asset) {
+                return JSON.stringify({ ok: true, asset: extracted.asset });
+              }
+              if (extracted.tokenExpired) {
+                return JSON.stringify({
+                  ok: false,
+                  tokenExpired: true,
+                  message: "Phiên đăng nhập Apple đã hết hạn."
+                });
+              }
+              if (extracted.failure) {
+                lastNonFatalError = extracted.failure;
+              }
+
+              const cardVisible = Boolean(resultCard && !resultCard.classList.contains("hidden"));
+              const curResultText = (resultBody && resultBody.textContent && resultBody.textContent.trim()) || "";
+              const curVersionText = (versionStatus && versionStatus.textContent && versionStatus.textContent.trim()) || "";
+              const curSearchText = (searchStatus && searchStatus.textContent && searchStatus.textContent.trim()) || "";
+
+              const statusChangedError =
+                (curVersionText && curVersionText !== prevVersionText && /lỗi|thất bại|không thể|hết hạn|error|fail|9610/i.test(curVersionText))
+                  ? curVersionText
+                  : (curSearchText && curSearchText !== prevSearchText && /lỗi|thất bại|không thể|hết hạn|error|fail|9610/i.test(curSearchText))
+                    ? curSearchText
+                    : "";
+
+              if (window.__vpnLastAlert && !busy) {
+                return JSON.stringify({ ok: false, message: window.__vpnLastAlert });
+              }
+
+              if (!busy && (cardVisible || statusChangedError || sawBusy || events.length > 0)) {
+                if (doneQuietAt === 0) {
+                  doneQuietAt = Date.now();
+                } else if (Date.now() - doneQuietAt > 1800) {
+                  const retryExtracted = extractAssetFromEvents((window.__vpnDownloadEvents || []).slice(prevDlCount), email);
+                  if (retryExtracted.asset) {
+                    return JSON.stringify({ ok: true, asset: retryExtracted.asset });
+                  }
+                  const errMsg =
+                    retryExtracted.failure ||
+                    lastNonFatalError ||
+                    statusChangedError ||
+                    window.__vpnLastAlert ||
+                    (curResultText ? curResultText.slice(0, 220) : "") ||
+                    "Không lấy được liên kết tải từ Apple.";
+                  return JSON.stringify({ ok: false, message: errMsg });
+                }
+              }
+            }
+
+            const finalHint =
+              lastNonFatalError ||
+              window.__vpnLastAlert ||
+              (versionStatus && versionStatus.textContent && versionStatus.textContent.trim()) ||
+              (searchStatus && searchStatus.textContent && searchStatus.textContent.trim()) ||
+              "";
+            return JSON.stringify({
+              ok: false,
+              message: finalHint || `Quá thời gian chờ phản hồi tải từ Apple (events=${(window.__vpnDownloadEvents || []).length - prevDlCount}).`
+            });
+          } catch (err) {
+            return JSON.stringify({ ok: false, message: (err && err.message) ? err.message : String(err) });
+          }
+        }
+      };
+
+      return "ready";
+    })();
+    """#
+}
+#endif
