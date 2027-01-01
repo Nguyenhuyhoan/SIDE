@@ -14,6 +14,8 @@ import CoreData
 import UniformTypeIdentifiers
 import SemanticVersion
 import ObjectiveC
+import Compression
+import Network
 
 import Nuke
 
@@ -210,6 +212,7 @@ class MyAppsViewController: UICollectionViewController
     private var heroSideloadSpinner: UIActivityIndicatorView?
     private var heroLiveContainerButton: UIButton?
     private var heroDoctorButton: UIButton?
+    private var heroLocalDevVPNButton: UIButton?
     private var floatingBackButton: UIButton?
     private let heroTopSpace: CGFloat = 136.0
     
@@ -783,19 +786,42 @@ private extension MyAppsViewController {
         doctorBtn.translatesAutoresizingMaskIntoConstraints = false
         let docIconCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
         doctorBtn.setImage(UIImage(systemName: "stethoscope", withConfiguration: docIconCfg), for: .normal)
-        doctorBtn.setTitle("  Bác Sĩ Hệ Thống • Khám lỗi VPN, Pairing & Chứng chỉ  ", for: .normal)
+        doctorBtn.setTitle(" Bác Sĩ Hệ Thống", for: .normal)
         doctorBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
         doctorBtn.titleLabel?.adjustsFontSizeToFitWidth = true
-        doctorBtn.titleLabel?.minimumScaleFactor = 0.8
+        doctorBtn.titleLabel?.minimumScaleFactor = 0.78
         doctorBtn.tintColor = CSSTheme.pureWhite
         doctorBtn.setTitleColor(CSSTheme.pureWhite, for: .normal)
         doctorBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.20)
         doctorBtn.layer.cornerRadius = 13.5
         doctorBtn.layer.borderWidth = 1.0
         doctorBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.48).cgColor
-        doctorBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+        doctorBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
         doctorBtn.addTarget(self, action: #selector(openSystemDiagnostic(_:)), for: .touchUpInside)
         self.heroDoctorButton = doctorBtn
+        
+        let localDevVPNBtn = UIButton(type: .system)
+        localDevVPNBtn.translatesAutoresizingMaskIntoConstraints = false
+        localDevVPNBtn.setImage(UIImage(systemName: "lock.shield.fill", withConfiguration: docIconCfg), for: .normal)
+        localDevVPNBtn.setTitle(" Cài LocalDevVPN", for: .normal)
+        localDevVPNBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+        localDevVPNBtn.titleLabel?.adjustsFontSizeToFitWidth = true
+        localDevVPNBtn.titleLabel?.minimumScaleFactor = 0.78
+        localDevVPNBtn.tintColor = CSSTheme.pureWhite
+        localDevVPNBtn.setTitleColor(CSSTheme.pureWhite, for: .normal)
+        localDevVPNBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.20)
+        localDevVPNBtn.layer.cornerRadius = 13.5
+        localDevVPNBtn.layer.borderWidth = 1.0
+        localDevVPNBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.48).cgColor
+        localDevVPNBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
+        localDevVPNBtn.addTarget(self, action: #selector(handleHeroLocalDevVPNTap(_:)), for: .touchUpInside)
+        self.heroLocalDevVPNButton = localDevVPNBtn
+        
+        let heroActionStack = UIStackView(arrangedSubviews: [doctorBtn, localDevVPNBtn])
+        heroActionStack.translatesAutoresizingMaskIntoConstraints = false
+        heroActionStack.axis = .horizontal
+        heroActionStack.distribution = .fillEqually
+        heroActionStack.spacing = 8
         
         self.refreshHeroBannerColors()
         
@@ -806,7 +832,7 @@ private extension MyAppsViewController {
         heroCard.addSubview(subLabel)
         heroCard.addSubview(addBtn)
         heroCard.addSubview(lcBtn)
-        heroCard.addSubview(doctorBtn)
+        heroCard.addSubview(heroActionStack)
         heroCard.addSubview(self.sideloadingProgressView)
         headerContainer.addSubview(heroCard)
         self.collectionView.addSubview(headerContainer)
@@ -838,11 +864,10 @@ private extension MyAppsViewController {
             subLabel.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
             subLabel.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
             
-            doctorBtn.topAnchor.constraint(equalTo: subLabel.bottomAnchor, constant: 8),
-            doctorBtn.centerXAnchor.constraint(equalTo: heroCard.centerXAnchor),
-            doctorBtn.leadingAnchor.constraint(greaterThanOrEqualTo: heroCard.leadingAnchor, constant: 12),
-            doctorBtn.trailingAnchor.constraint(lessThanOrEqualTo: heroCard.trailingAnchor, constant: -12),
-            doctorBtn.heightAnchor.constraint(equalToConstant: 27),
+            heroActionStack.topAnchor.constraint(equalTo: subLabel.bottomAnchor, constant: 8),
+            heroActionStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
+            heroActionStack.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
+            heroActionStack.heightAnchor.constraint(equalToConstant: 27),
             
             self.sideloadingProgressView.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
             self.sideloadingProgressView.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
@@ -3962,5 +3987,683 @@ extension MyAppsViewController {
             try? context.save()
         }
         self.resign(installedApp)
+    }
+}
+
+// MARK: - LocalDevVPN OTA (itms-services) Installer
+
+extension MyAppsViewController {
+    @objc func handleHeroLocalDevVPNTap(_ sender: UIButton) {
+        self.animateButtonBounce(sender)
+        self.startLocalDevVPNInstall(email: nil, password: nil, twoFactorCode: nil)
+    }
+
+    private func startLocalDevVPNInstall(email: String?, password: String?, twoFactorCode: String?) {
+        let resolvedEmail = email ?? Keychain.shared.appleIDEmailAddress
+        let resolvedPassword = password ?? Keychain.shared.appleIDPassword
+
+        guard let activeEmail = resolvedEmail, !activeEmail.isEmpty,
+              let activePassword = resolvedPassword, !activePassword.isEmpty else {
+            self.promptLocalDevCredentials(defaultEmail: resolvedEmail)
+            return
+        }
+
+        let loading = UIAlertController(
+            title: "LocalDevVPN",
+            message: "Đang tải IPA gốc từ App Store và chuẩn bị cài đặt...",
+            preferredStyle: .alert
+        )
+        self.present(loading, animated: true)
+
+        Task {
+            do {
+                let ipaURL = try await LocalDevVPNStoreDownloader().downloadIPA(
+                    email: activeEmail,
+                    password: activePassword,
+                    twoFactorCode: twoFactorCode
+                )
+                try await LocalDevIPAServer.shared.start(serving: ipaURL, port: 48291)
+
+                let manifestURL = "https://ipaa.pages.dev/localdevvpn.plist"
+                guard let encoded = manifestURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                      let itmsURL = URL(string: "itms-services://?action=download-manifest&url=\(encoded)") else {
+                    throw LocalDevStoreError.invalidResponse
+                }
+
+                await MainActor.run {
+                    loading.dismiss(animated: true) {
+                        UIApplication.shared.open(itmsURL, options: [:], completionHandler: nil)
+                    }
+                }
+            } catch LocalDevStoreError.requires2FA {
+                await MainActor.run {
+                    loading.dismiss(animated: true) {
+                        self.promptLocalDev2FA { code in
+                            self.startLocalDevVPNInstall(email: activeEmail, password: activePassword, twoFactorCode: code)
+                        }
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    loading.dismiss(animated: true) {
+                        let alert = UIAlertController(
+                            title: "LocalDevVPN",
+                            message: error.localizedDescription,
+                            preferredStyle: .alert
+                        )
+                        alert.addAction(UIAlertAction(title: "Đổi Apple ID", style: .default) { _ in
+                            self.promptLocalDevCredentials(defaultEmail: activeEmail)
+                        })
+                        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+                        self.present(alert, animated: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func promptLocalDevCredentials(defaultEmail: String?) {
+        let alert = UIAlertController(
+            title: "Đăng nhập Apple ID",
+            message: "Nhập Apple ID đã từng tải LocalDevVPN trên App Store.",
+            preferredStyle: .alert
+        )
+        alert.addTextField { tf in
+            tf.placeholder = "Email Apple ID"
+            tf.text = defaultEmail
+            tf.keyboardType = .emailAddress
+            tf.autocapitalizationType = .none
+            tf.autocorrectionType = .no
+        }
+        alert.addTextField { tf in
+            tf.placeholder = "Mật khẩu"
+            tf.isSecureTextEntry = true
+        }
+        alert.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Tải & Cài đặt", style: .default) { _ in
+            let email = alert.textFields?[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let password = alert.textFields?[1].text ?? ""
+            guard !email.isEmpty, !password.isEmpty else { return }
+            self.startLocalDevVPNInstall(email: email, password: password, twoFactorCode: nil)
+        })
+        self.present(alert, animated: true)
+    }
+
+    private func promptLocalDev2FA(completion: @escaping (String) -> Void) {
+        let alert = UIAlertController(
+            title: "Nhập mã xác thực 2FA",
+            message: "Nhập mã 6 số Apple vừa gửi tới thiết bị tin cậy của bạn.",
+            preferredStyle: .alert
+        )
+        alert.addTextField { tf in
+            tf.placeholder = "000000"
+            tf.keyboardType = .numberPad
+        }
+        alert.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Xác nhận", style: .default) { _ in
+            if let code = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
+                completion(code)
+            }
+        })
+        self.present(alert, animated: true)
+    }
+}
+
+private enum LocalDevStoreError: LocalizedError {
+    case requires2FA
+    case appleError(String)
+    case invalidResponse
+    case zipError(String)
+    case serverError(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .requires2FA: return "Yêu cầu mã xác thực 2FA."
+        case .appleError(let msg): return "Apple từ chối: \(msg)"
+        case .invalidResponse: return "Phản hồi từ máy chủ Apple không hợp lệ."
+        case .zipError(let msg): return "Lỗi đóng gói IPA: \(msg)"
+        case .serverError(let msg): return "Lỗi máy chủ nội bộ: \(msg)"
+        }
+    }
+}
+
+private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let targetAppID = "6755608044"
+    private let targetVersionID: String? = "888592485"
+
+    private let userAgent = "Configurator/2.15 (Macintosh; OS X 11.0.0; 16G29) AppleWebKit/2603.3.8"
+    private lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+
+    private var deviceGUID: String {
+        if let saved = UserDefaults.standard.string(forKey: "LocalDevVPN_StoreGUID") {
+            return saved
+        }
+        let hex = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).uppercased()
+        UserDefaults.standard.set(hex, forKey: "LocalDevVPN_StoreGUID")
+        return hex
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        if let original = task.originalRequest, let newURL = request.url {
+            var redirected = original
+            redirected.url = newURL
+            completionHandler(redirected)
+        } else {
+            completionHandler(request)
+        }
+    }
+
+    private func asyncData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try await withCheckedThrowingContinuation { cont in
+            let task = self.session.dataTask(with: request) { data, response, error in
+                if let error = error {
+                    cont.resume(throwing: error)
+                } else if let data = data, let response = response {
+                    cont.resume(returning: (data, response))
+                } else {
+                    cont.resume(throwing: LocalDevStoreError.invalidResponse)
+                }
+            }
+            task.resume()
+        }
+    }
+
+    private func asyncDownload(from url: URL, to destination: URL) async throws {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            let task = self.session.downloadTask(with: url) { tempURL, _, error in
+                if let error = error {
+                    cont.resume(throwing: error)
+                    return
+                }
+                guard let tempURL = tempURL else {
+                    cont.resume(throwing: LocalDevStoreError.invalidResponse)
+                    return
+                }
+                do {
+                    try? FileManager.default.removeItem(at: destination)
+                    try FileManager.default.moveItem(at: tempURL, to: destination)
+                    cont.resume()
+                } catch {
+                    cont.resume(throwing: error)
+                }
+            }
+            task.resume()
+        }
+    }
+
+    func downloadIPA(email: String, password: String, twoFactorCode: String?) async throws -> URL {
+        let auth = try await authenticate(email: email, password: password, twoFactorCode: twoFactorCode)
+        let info = try await fetchDownloadInfo(dsid: auth.dsid, token: auth.token, storeFront: auth.storeFront)
+
+        let destIPA = FileManager.default.temporaryDirectory.appendingPathComponent("LocalDevVPN.ipa")
+        try await asyncDownload(from: info.url, to: destIPA)
+        try LocalDevZipInjector.inject(into: destIPA, sinfs: info.sinfs, metadata: info.metadata)
+        return destIPA
+    }
+
+    private func authenticate(email: String, password: String, twoFactorCode: String?) async throws -> (dsid: String, token: String, storeFront: String?) {
+        let url = URL(string: "https://p25-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate?guid=\(deviceGUID)")!
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/x-apple-plist", forHTTPHeaderField: "Content-Type")
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+
+        let body: [String: Any] = [
+            "appleId": email,
+            "attempt": twoFactorCode == nil ? "4" : "2",
+            "createSession": "true",
+            "guid": deviceGUID,
+            "password": twoFactorCode != nil ? (password + twoFactorCode!) : password,
+            "rmp": "0",
+            "why": "signIn"
+        ]
+        req.httpBody = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
+
+        let (data, response) = try await asyncData(for: req)
+        let storeFront = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Set-Apple-Store-Front")
+
+        guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            throw LocalDevStoreError.invalidResponse
+        }
+        if let failure = plist["failureType"] as? String, !failure.isEmpty {
+            let msg = (plist["customerMessage"] as? String) ?? failure
+            if msg == "MZFinance.BadLogin.Configurator_message" || failure == "-5000" {
+                throw LocalDevStoreError.requires2FA
+            }
+            throw LocalDevStoreError.appleError(msg)
+        }
+        let dsid: String?
+        if let s = plist["dsPersonId"] as? String {
+            dsid = s
+        } else if let n = plist["dsPersonId"] as? NSNumber {
+            dsid = n.stringValue
+        } else {
+            dsid = nil
+        }
+        guard let validDsid = dsid, let token = plist["passwordToken"] as? String else {
+            throw LocalDevStoreError.invalidResponse
+        }
+        return (validDsid, token, storeFront)
+    }
+
+    private func fetchDownloadInfo(dsid: String, token: String, storeFront: String?) async throws -> (url: URL, sinfs: [[String: Any]], metadata: [String: Any]) {
+        let url = URL(string: "https://p25-buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/volumeStoreDownloadProduct?guid=\(deviceGUID)")!
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/x-apple-plist", forHTTPHeaderField: "Content-Type")
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        req.setValue(dsid, forHTTPHeaderField: "iCloud-DSID")
+        req.setValue(dsid, forHTTPHeaderField: "X-Dsid")
+        req.setValue(token, forHTTPHeaderField: "X-Token")
+        if let sf = storeFront { req.setValue(sf, forHTTPHeaderField: "X-Apple-Store-Front") }
+
+        var body: [String: Any] = ["creditDisplay": "", "guid": deviceGUID, "salableAdamId": targetAppID]
+        if let versionID = targetVersionID { body["externalVersionId"] = versionID }
+        req.httpBody = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
+
+        let (data, _) = try await asyncData(for: req)
+        guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            throw LocalDevStoreError.invalidResponse
+        }
+        if let failure = plist["failureType"] as? String, !failure.isEmpty {
+            throw LocalDevStoreError.appleError((plist["customerMessage"] as? String) ?? failure)
+        }
+        guard let list = plist["songList"] as? [[String: Any]],
+              let item = list.first,
+              let urlStr = item["URL"] as? String,
+              let dlURL = URL(string: urlStr),
+              let sinfs = item["sinfs"] as? [[String: Any]],
+              let metadata = item["metadata"] as? [String: Any] else {
+            throw LocalDevStoreError.invalidResponse
+        }
+        return (dlURL, sinfs, metadata)
+    }
+}
+
+private enum LocalDevZipInjector {
+    private struct ZipEntry {
+        let name: String
+        let method: UInt16
+        let compSize: Int
+        let uncompSize: Int
+        let localOffset: Int
+    }
+
+    private static let crcTable: [UInt32] = (0..<256).map { i in
+        var c = UInt32(i)
+        for _ in 0..<8 { c = (c & 1) != 0 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1) }
+        return c
+    }
+
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFFFFFF
+        for b in data { crc = crcTable[Int((crc ^ UInt32(b)) & 0xFF)] ^ (crc >> 8) }
+        return crc ^ 0xFFFFFFFF
+    }
+
+    private static func u16(_ d: Data, _ o: Int) -> UInt16 {
+        UInt16(d[o]) | (UInt16(d[o + 1]) << 8)
+    }
+
+    private static func u32(_ d: Data, _ o: Int) -> UInt32 {
+        UInt32(d[o]) | (UInt32(d[o + 1]) << 8) | (UInt32(d[o + 2]) << 16) | (UInt32(d[o + 3]) << 24)
+    }
+
+    private static func put16(_ d: inout Data, _ v: UInt16) {
+        d.append(UInt8(v & 0xFF))
+        d.append(UInt8((v >> 8) & 0xFF))
+    }
+
+    private static func put32(_ d: inout Data, _ v: UInt32) {
+        d.append(UInt8(v & 0xFF))
+        d.append(UInt8((v >> 8) & 0xFF))
+        d.append(UInt8((v >> 16) & 0xFF))
+        d.append(UInt8((v >> 24) & 0xFF))
+    }
+
+    static func inject(into ipaURL: URL, sinfs: [[String: Any]], metadata: [String: Any]) throws {
+        let data = try Data(contentsOf: ipaURL)
+        guard data.count >= 22 else { throw LocalDevStoreError.zipError("File IPA không hợp lệ.") }
+
+        var eocdPos = -1
+        let minPos = max(0, data.count - 65557)
+        for p in stride(from: data.count - 22, through: minPos, by: -1) {
+            if u32(data, p) == 0x06054b50 && Int(u16(data, p + 20)) == data.count - (p + 22) {
+                eocdPos = p
+                break
+            }
+        }
+        guard eocdPos >= 0 else { throw LocalDevStoreError.zipError("Không tìm thấy EOCD.") }
+
+        let origCount = Int(u16(data, eocdPos + 10))
+        let cdSize = Int(u32(data, eocdPos + 12))
+        let cdOffset = Int(u32(data, eocdPos + 16))
+        guard cdOffset + cdSize <= data.count else { throw LocalDevStoreError.zipError("Central Directory lỗi.") }
+
+        var entries: [ZipEntry] = []
+        var existingNames = Set<String>()
+        var cursor = cdOffset
+        while cursor + 46 <= cdOffset + cdSize && u32(data, cursor) == 0x02014b50 {
+            let method = u16(data, cursor + 10)
+            let compSize = Int(u32(data, cursor + 20))
+            let uncompSize = Int(u32(data, cursor + 24))
+            let nameLen = Int(u16(data, cursor + 28))
+            let extraLen = Int(u16(data, cursor + 30))
+            let commentLen = Int(u16(data, cursor + 32))
+            let localOffset = Int(u32(data, cursor + 42))
+            let nameData = data.subdata(in: (cursor + 46)..<(cursor + 46 + nameLen))
+            if let name = String(data: nameData, encoding: .utf8) {
+                existingNames.insert(name)
+                entries.append(ZipEntry(name: name, method: method, compSize: compSize, uncompSize: uncompSize, localOffset: localOffset))
+            }
+            cursor += 46 + nameLen + extraLen + commentLen
+        }
+
+        guard let manifestEntry = entries.first(where: { $0.name.hasPrefix("Payload/") && $0.name.hasSuffix(".app/SC_Info/Manifest.plist") }),
+              let appRange = manifestEntry.name.range(of: ".app/") else {
+            throw LocalDevStoreError.zipError("Không tìm thấy SC_Info/Manifest.plist.")
+        }
+        let appPrefix = String(manifestEntry.name[..<appRange.upperBound])
+
+        let manifestData = try extractEntry(manifestEntry, from: data)
+        guard let manifest = try PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any],
+              let sinfPaths = manifest["SinfPaths"] as? [String] else {
+            throw LocalDevStoreError.zipError("Không đọc được SinfPaths.")
+        }
+
+        var toAppend: [(name: String, content: Data)] = []
+        let metadataData = try PropertyListSerialization.data(fromPropertyList: metadata, format: .binary, options: 0)
+        if !existingNames.contains("iTunesMetadata.plist") {
+            toAppend.append(("iTunesMetadata.plist", metadataData))
+        }
+        for (i, relPath) in sinfPaths.enumerated() where i < sinfs.count {
+            if let sinfData = sinfs[i]["sinf"] as? Data {
+                let fullPath = appPrefix + relPath
+                if !existingNames.contains(fullPath) {
+                    toAppend.append((fullPath, sinfData))
+                }
+            }
+        }
+
+        let origCD = data.subdata(in: cdOffset..<(cdOffset + cdSize))
+        let fh = try FileHandle(forUpdating: ipaURL)
+        defer { try? fh.close() }
+        try fh.truncate(atOffset: UInt64(cdOffset))
+        try fh.seek(toOffset: UInt64(cdOffset))
+
+        var currentOffset = UInt32(cdOffset)
+        var extraCD = Data()
+
+        for item in toAppend {
+            guard let nameBytes = item.name.data(using: .utf8) else { continue }
+            let crc = crc32(item.content)
+            let size = UInt32(item.content.count)
+            let nameLen = UInt16(nameBytes.count)
+
+            var lfh = Data()
+            put32(&lfh, 0x04034b50)
+            put16(&lfh, 20)
+            put16(&lfh, 0)
+            put16(&lfh, 0)
+            put16(&lfh, 0)
+            put16(&lfh, 0)
+            put32(&lfh, crc)
+            put32(&lfh, size)
+            put32(&lfh, size)
+            put16(&lfh, nameLen)
+            put16(&lfh, 0)
+            lfh.append(nameBytes)
+
+            try fh.write(contentsOf: lfh)
+            try fh.write(contentsOf: item.content)
+
+            put32(&extraCD, 0x02014b50)
+            put16(&extraCD, 20)
+            put16(&extraCD, 20)
+            put16(&extraCD, 0)
+            put16(&extraCD, 0)
+            put16(&extraCD, 0)
+            put16(&extraCD, 0)
+            put32(&extraCD, crc)
+            put32(&extraCD, size)
+            put32(&extraCD, size)
+            put16(&extraCD, nameLen)
+            put16(&extraCD, 0)
+            put16(&extraCD, 0)
+            put16(&extraCD, 0)
+            put16(&extraCD, 0)
+            put32(&extraCD, 0)
+            put32(&extraCD, currentOffset)
+            extraCD.append(nameBytes)
+
+            currentOffset += UInt32(lfh.count + item.content.count)
+        }
+
+        let newCDOffset = currentOffset
+        let totalCDSize = UInt32(origCD.count + extraCD.count)
+        let totalEntries = UInt16(origCount + toAppend.count)
+
+        var eocd = Data()
+        put32(&eocd, 0x06054b50)
+        put16(&eocd, 0)
+        put16(&eocd, 0)
+        put16(&eocd, totalEntries)
+        put16(&eocd, totalEntries)
+        put32(&eocd, totalCDSize)
+        put32(&eocd, newCDOffset)
+        put16(&eocd, 0)
+
+        try fh.write(contentsOf: origCD)
+        try fh.write(contentsOf: extraCD)
+        try fh.write(contentsOf: eocd)
+    }
+
+    private static func extractEntry(_ entry: ZipEntry, from data: Data) throws -> Data {
+        let off = entry.localOffset
+        guard off + 30 <= data.count, u32(data, off) == 0x04034b50 else {
+            throw LocalDevStoreError.zipError("Local header lỗi.")
+        }
+        let nameLen = Int(u16(data, off + 26))
+        let extraLen = Int(u16(data, off + 28))
+        let start = off + 30 + nameLen + extraLen
+        guard start + entry.compSize <= data.count else {
+            throw LocalDevStoreError.zipError("Dữ liệu nén vượt kích thước.")
+        }
+        let raw = data.subdata(in: start..<(start + entry.compSize))
+        if entry.method == 0 { return raw }
+        guard entry.method == 8, !raw.isEmpty else { throw LocalDevStoreError.zipError("Phương thức nén không hỗ trợ.") }
+
+        let dstCap = max(entry.uncompSize, 1)
+        var dst = Data(count: dstCap)
+        let decoded = dst.withUnsafeMutableBytes { dstPtr in
+            raw.withUnsafeBytes { srcPtr in
+                compression_decode_buffer(
+                    dstPtr.bindMemory(to: UInt8.self).baseAddress!,
+                    dstCap,
+                    srcPtr.bindMemory(to: UInt8.self).baseAddress!,
+                    raw.count,
+                    nil,
+                    COMPRESSION_ZLIB
+                )
+            }
+        }
+        guard decoded > 0 else { throw LocalDevStoreError.zipError("Giải nén Manifest.plist thất bại.") }
+        return dst.prefix(decoded)
+    }
+}
+
+private final class LocalDevContinuationBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Error>?
+
+    init(_ continuation: CheckedContinuation<Void, Error>) {
+        self.continuation = continuation
+    }
+
+    func resume() {
+        lock.lock()
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume()
+    }
+
+    func resume(throwing error: Error) {
+        lock.lock()
+        let c = continuation
+        continuation = nil
+        lock.unlock()
+        c?.resume(throwing: error)
+    }
+}
+
+private final class LocalDevIPAServer: @unchecked Sendable {
+    static let shared = LocalDevIPAServer()
+
+    private let queue = DispatchQueue(label: "sidestore.localdev.http", qos: .userInitiated)
+    private var listener: NWListener?
+    private var ipaURL: URL?
+    private var bgTask: UIBackgroundTaskIdentifier = .invalid
+
+    func start(serving url: URL, port: UInt16) async throws {
+        stop()
+        ipaURL = url
+
+        await MainActor.run {
+            self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "LocalDevVPN_OTA") { [weak self] in
+                self?.stop()
+            }
+        }
+
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+            throw LocalDevStoreError.serverError("Cổng \(port) không hợp lệ.")
+        }
+        let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
+        let newListener = try NWListener(using: params, on: nwPort)
+        listener = newListener
+
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            let box = LocalDevContinuationBox(cont)
+            newListener.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    box.resume()
+                case .failed(let err):
+                    box.resume(throwing: err)
+                default:
+                    break
+                }
+            }
+            newListener.newConnectionHandler = { [weak self] conn in
+                self?.handle(connection: conn)
+            }
+            newListener.start(queue: queue)
+        }
+    }
+
+    func stop() {
+        listener?.cancel()
+        listener = nil
+        let taskID = bgTask
+        bgTask = .invalid
+        if taskID != .invalid {
+            Task { @MainActor in
+                UIApplication.shared.endBackgroundTask(taskID)
+            }
+        }
+    }
+
+    private func handle(connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
+            guard let self, let data, let req = String(data: data, encoding: .utf8),
+                  let fileURL = self.ipaURL,
+                  let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+                  let totalSize = (attrs[.size] as? NSNumber)?.int64Value, totalSize > 0 else {
+                connection.cancel()
+                return
+            }
+
+            let lines = req.components(separatedBy: "\r\n")
+            let isHead = lines.first?.hasPrefix("HEAD ") == true
+
+            var start: Int64 = 0
+            var end: Int64 = totalSize - 1
+            var isPartial = false
+
+            if let rangeLine = lines.first(where: { $0.lowercased().hasPrefix("range:") }),
+               let eqIdx = rangeLine.range(of: "bytes=")?.upperBound {
+                let spec = rangeLine[eqIdx...].trimmingCharacters(in: .whitespaces)
+                let parts = spec.split(separator: "-", omittingEmptySubsequences: false)
+                if let s = Int64(parts[0]) {
+                    start = s
+                    if parts.count > 1, let e = Int64(parts[1]) {
+                        end = min(e, totalSize - 1)
+                    }
+                    if start <= end && start < totalSize {
+                        isPartial = true
+                    }
+                }
+            }
+
+            let length = end - start + 1
+            var header = isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
+            header += "Content-Type: application/octet-stream\r\n"
+            header += "Accept-Ranges: bytes\r\n"
+            header += "Content-Length: \(length)\r\n"
+            if isPartial {
+                header += "Content-Range: bytes \(start)-\(end)/\(totalSize)\r\n"
+            }
+            header += "Connection: close\r\n\r\n"
+
+            let headerData = Data(header.utf8)
+            if isHead {
+                connection.send(content: headerData, completion: .contentProcessed { _ in connection.cancel() })
+                return
+            }
+
+            connection.send(content: headerData, completion: .contentProcessed { [weak self] err in
+                guard err == nil, let self else { connection.cancel(); return }
+                self.streamFile(fileURL, from: start, remaining: length, over: connection)
+            })
+        }
+    }
+
+    private func streamFile(_ url: URL, from offset: Int64, remaining: Int64, over connection: NWConnection) {
+        guard let fh = try? FileHandle(forReadingFrom: url) else {
+            connection.cancel()
+            return
+        }
+        try? fh.seek(toOffset: UInt64(offset))
+
+        func sendNext(_ left: Int64) {
+            if left <= 0 {
+                try? fh.close()
+                connection.send(content: nil, isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
+                return
+            }
+            let chunkSize = Int(min(left, 262_144))
+            guard let chunk = try? fh.read(upToCount: chunkSize), !chunk.isEmpty else {
+                try? fh.close()
+                connection.cancel()
+                return
+            }
+            connection.send(content: chunk, completion: .contentProcessed { err in
+                if err != nil {
+                    try? fh.close()
+                    connection.cancel()
+                } else {
+                    sendNext(left - Int64(chunk.count))
+                }
+            })
+        }
+        sendNext(remaining)
     }
 }
