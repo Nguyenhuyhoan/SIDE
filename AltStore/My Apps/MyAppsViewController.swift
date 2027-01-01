@@ -4451,6 +4451,7 @@ private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate
     }
 
     func downloadIPA(email: String, password: String, twoFactorCode: String?) async throws -> URL {
+        defer { session.finishTasksAndInvalidate() }
         let auth = try await authenticate(email: email, password: password, twoFactorCode: twoFactorCode)
         let info = try await fetchDownloadInfo(auth: auth)
 
@@ -4628,8 +4629,13 @@ private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate
                 continue
             }
 
+            let sortedSinfs = rawSinfs.sorted { lhs, rhs in
+                let l = (lhs["id"] as? NSNumber)?.intValue ?? Int.max
+                let r = (rhs["id"] as? NSNumber)?.intValue ?? Int.max
+                return l < r
+            }
             var sinfBlobs: [Data] = []
-            for entry in rawSinfs {
+            for entry in sortedSinfs {
                 if let d = entry["sinf"] as? Data, !d.isEmpty {
                     sinfBlobs.append(d)
                 } else if let s = entry["sinf"] as? String,
@@ -4702,6 +4708,11 @@ private enum LocalDevZipInjector {
         let localOffset: Int
     }
 
+    private struct CDRecord {
+        let name: String?
+        let range: Range<Int>
+    }
+
     private static let crcTable: [UInt32] = (0..<256).map { i in
         var c = UInt32(i)
         for _ in 0..<8 { c = (c & 1) != 0 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1) }
@@ -4748,13 +4759,12 @@ private enum LocalDevZipInjector {
         }
         guard eocdPos >= 0 else { throw LocalDevStoreError.zipError("Không tìm thấy EOCD.") }
 
-        let origCount = Int(u16(data, eocdPos + 10))
         let cdSize = Int(u32(data, eocdPos + 12))
         let cdOffset = Int(u32(data, eocdPos + 16))
         guard cdOffset + cdSize <= data.count else { throw LocalDevStoreError.zipError("Central Directory lỗi.") }
 
         var entries: [ZipEntry] = []
-        var existingNames = Set<String>()
+        var cdRecords: [CDRecord] = []
         var cursor = cdOffset
         while cursor + 46 <= cdOffset + cdSize && u32(data, cursor) == 0x02014b50 {
             let method = u16(data, cursor + 10)
@@ -4764,39 +4774,78 @@ private enum LocalDevZipInjector {
             let extraLen = Int(u16(data, cursor + 30))
             let commentLen = Int(u16(data, cursor + 32))
             let localOffset = Int(u32(data, cursor + 42))
+            let recordLen = 46 + nameLen + extraLen + commentLen
+            guard cursor + recordLen <= cdOffset + cdSize else { break }
+
             let nameData = data.subdata(in: (cursor + 46)..<(cursor + 46 + nameLen))
-            if let name = String(data: nameData, encoding: .utf8) {
-                existingNames.insert(name)
+            let name = String(data: nameData, encoding: .utf8)
+            cdRecords.append(CDRecord(name: name, range: cursor..<(cursor + recordLen)))
+            if let name = name {
                 entries.append(ZipEntry(name: name, method: method, compSize: compSize, uncompSize: uncompSize, localOffset: localOffset))
             }
-            cursor += 46 + nameLen + extraLen + commentLen
+            cursor += recordLen
         }
 
-        guard let manifestEntry = entries.first(where: { $0.name.hasPrefix("Payload/") && $0.name.hasSuffix(".app/SC_Info/Manifest.plist") }),
-              let appRange = manifestEntry.name.range(of: ".app/") else {
-            throw LocalDevStoreError.zipError("Không tìm thấy SC_Info/Manifest.plist.")
-        }
-        let appPrefix = String(manifestEntry.name[..<appRange.upperBound])
+        // Tìm đúng bundle ứng dụng chính: Payload/<App>.app/
+        let appPrefix: String
+        let sinfPaths: [String]
 
-        let manifestData = try extractEntry(manifestEntry, from: data)
-        guard let manifest = try PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any],
-              let sinfPaths = manifest["SinfPaths"] as? [String] else {
-            throw LocalDevStoreError.zipError("Không đọc được SinfPaths.")
-        }
-
-        var toAppend: [(name: String, content: Data)] = []
-        let metadataData = try PropertyListSerialization.data(fromPropertyList: metadata, format: .binary, options: 0)
-        if !existingNames.contains("iTunesMetadata.plist") {
-            toAppend.append(("iTunesMetadata.plist", metadataData))
-        }
-        for (i, relPath) in sinfPaths.enumerated() where i < sinfs.count {
-            let fullPath = appPrefix + relPath
-            if !existingNames.contains(fullPath) {
-                toAppend.append((fullPath, sinfs[i]))
+        if let manifestEntry = entries.first(where: { entry in
+            let parts = entry.name.split(separator: "/")
+            return parts.count == 4
+                && parts[0] == "Payload"
+                && parts[1].hasSuffix(".app")
+                && parts[2] == "SC_Info"
+                && parts[3] == "Manifest.plist"
+        }), let appRange = manifestEntry.name.range(of: ".app/") {
+            appPrefix = String(manifestEntry.name[..<appRange.upperBound])
+            let manifestData = try extractEntry(manifestEntry, from: data)
+            guard let manifest = try PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any],
+                  let paths = manifest["SinfPaths"] as? [String], !paths.isEmpty else {
+                throw LocalDevStoreError.zipError("Không đọc được SinfPaths trong Manifest.plist.")
             }
+            sinfPaths = paths
+        } else if let infoEntry = entries.first(where: { entry in
+            let parts = entry.name.split(separator: "/")
+            return parts.count == 3
+                && parts[0] == "Payload"
+                && parts[1].hasSuffix(".app")
+                && parts[2] == "Info.plist"
+        }), let appRange = infoEntry.name.range(of: ".app/") {
+            appPrefix = String(infoEntry.name[..<appRange.upperBound])
+            let infoData = try extractEntry(infoEntry, from: data)
+            guard let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
+                  let executable = info["CFBundleExecutable"] as? String, !executable.isEmpty else {
+                throw LocalDevStoreError.zipError("Không đọc được CFBundleExecutable trong Info.plist.")
+            }
+            sinfPaths = ["SC_Info/\(executable).sinf"]
+        } else {
+            throw LocalDevStoreError.zipError("Không tìm thấy bundle ứng dụng trong IPA.")
         }
 
-        let origCD = data.subdata(in: cdOffset..<(cdOffset + cdSize))
+        guard sinfs.count >= sinfPaths.count else {
+            throw LocalDevStoreError.zipError("Số lượng SINF (\(sinfs.count)) không khớp với ứng dụng (\(sinfPaths.count)).")
+        }
+
+        let metadataData = try PropertyListSerialization.data(fromPropertyList: metadata, format: .binary, options: 0)
+        var toAppend: [(name: String, content: Data)] = [("iTunesMetadata.plist", metadataData)]
+        for (i, rawRelPath) in sinfPaths.enumerated() {
+            let relPath = rawRelPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            toAppend.append((appPrefix + relPath, sinfs[i]))
+        }
+
+        // Loại bỏ entry trùng tên cũ khỏi Central Directory để đảm bảo ghi đè sạch
+        let replacingNames = Set(toAppend.map { $0.name })
+        var keptCD = Data()
+        var keptCount = 0
+        for rec in cdRecords {
+            if let name = rec.name, replacingNames.contains(name) {
+                continue
+            }
+            keptCD.append(data.subdata(in: rec.range))
+            keptCount += 1
+        }
+
         let fh = try FileHandle(forUpdating: ipaURL)
         defer { try? fh.close() }
         try fh.truncate(atOffset: UInt64(cdOffset))
@@ -4851,8 +4900,8 @@ private enum LocalDevZipInjector {
         }
 
         let newCDOffset = currentOffset
-        let totalCDSize = UInt32(origCD.count + extraCD.count)
-        let totalEntries = UInt16(origCount + toAppend.count)
+        let totalCDSize = UInt32(keptCD.count + extraCD.count)
+        let totalEntries = UInt16(keptCount + toAppend.count)
 
         var eocd = Data()
         put32(&eocd, 0x06054b50)
@@ -4864,7 +4913,7 @@ private enum LocalDevZipInjector {
         put32(&eocd, newCDOffset)
         put16(&eocd, 0)
 
-        try fh.write(contentsOf: origCD)
+        try fh.write(contentsOf: keptCD)
         try fh.write(contentsOf: extraCD)
         try fh.write(contentsOf: eocd)
     }
@@ -4932,36 +4981,57 @@ private final class LocalDevIPAServer: @unchecked Sendable {
     static let shared = LocalDevIPAServer()
 
     private let queue = DispatchQueue(label: "sidestore.localdev.http", qos: .userInitiated)
+    private let headerDelimiter = Data("\r\n\r\n".utf8)
     private var listener: NWListener?
+    private var listeningPort: UInt16?
     private var ipaURL: URL?
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
 
     func start(serving url: URL, port: UInt16) async throws {
-        stop()
-        ipaURL = url
+        await refreshBackgroundTask()
 
-        await MainActor.run {
-            self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "LocalDevVPN_OTA") { [weak self] in
-                self?.stop()
+        let alreadyRunningOnPort: Bool = await withCheckedContinuation { cont in
+            queue.async {
+                if self.listener != nil && self.listeningPort == port {
+                    self.ipaURL = url
+                    cont.resume(returning: true)
+                } else {
+                    self.listener?.cancel()
+                    self.listener = nil
+                    self.listeningPort = nil
+                    self.ipaURL = url
+                    cont.resume(returning: false)
+                }
             }
         }
+        if alreadyRunningOnPort { return }
 
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             throw LocalDevStoreError.serverError("Cổng \(port) không hợp lệ.")
         }
+
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
-        let newListener = try NWListener(using: params, on: nwPort)
-        listener = newListener
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
+
+        let newListener = try NWListener(using: params)
+        queue.sync {
+            self.listener = newListener
+            self.listeningPort = port
+        }
 
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
             let box = LocalDevContinuationBox(cont)
-            newListener.stateUpdateHandler = { state in
+            newListener.stateUpdateHandler = { [weak self] state in
                 switch state {
                 case .ready:
                     box.resume()
                 case .failed(let err):
+                    self?.listener = nil
+                    self?.listeningPort = nil
                     box.resume(throwing: err)
+                case .cancelled:
+                    box.resume(throwing: LocalDevStoreError.serverError("Máy chủ nội bộ đã bị hủy."))
                 default:
                     break
                 }
@@ -4974,71 +5044,133 @@ private final class LocalDevIPAServer: @unchecked Sendable {
     }
 
     func stop() {
-        listener?.cancel()
-        listener = nil
-        let taskID = bgTask
-        bgTask = .invalid
-        if taskID != .invalid {
-            Task { @MainActor in
-                UIApplication.shared.endBackgroundTask(taskID)
+        queue.async {
+            self.listener?.cancel()
+            self.listener = nil
+            self.listeningPort = nil
+        }
+        endBackgroundTask()
+    }
+
+    @MainActor
+    private func refreshBackgroundTask() {
+        if bgTask != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTask)
+            bgTask = .invalid
+        }
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "LocalDevVPN_OTA") { [weak self] in
+            self?.stop()
+        }
+    }
+
+    private func endBackgroundTask() {
+        Task { @MainActor in
+            if self.bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(self.bgTask)
+                self.bgTask = .invalid
             }
         }
     }
 
     private func handle(connection: NWConnection) {
         connection.start(queue: queue)
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
-            guard let self, let data, let req = String(data: data, encoding: .utf8),
-                  let fileURL = self.ipaURL,
-                  let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
-                  let totalSize = (attrs[.size] as? NSNumber)?.int64Value, totalSize > 0 else {
+        receiveHeaders(on: connection, buffer: Data())
+    }
+
+    private func receiveHeaders(on connection: NWConnection, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
+            guard let self else { connection.cancel(); return }
+            if error != nil {
                 connection.cancel()
                 return
             }
 
-            let lines = req.components(separatedBy: "\r\n")
-            let isHead = lines.first?.hasPrefix("HEAD ") == true
+            var accumulated = buffer
+            if let data { accumulated.append(data) }
 
-            var start: Int64 = 0
-            var end: Int64 = totalSize - 1
-            var isPartial = false
+            if accumulated.range(of: self.headerDelimiter) != nil || isComplete || accumulated.count >= 65536 {
+                self.processRequest(accumulated, over: connection)
+            } else {
+                self.receiveHeaders(on: connection, buffer: accumulated)
+            }
+        }
+    }
 
-            if let rangeLine = lines.first(where: { $0.lowercased().hasPrefix("range:") }),
-               let eqIdx = rangeLine.range(of: "bytes=")?.upperBound {
-                let spec = rangeLine[eqIdx...].trimmingCharacters(in: .whitespaces)
-                let parts = spec.split(separator: "-", omittingEmptySubsequences: false)
-                if let s = Int64(parts[0]) {
-                    start = s
-                    if parts.count > 1, let e = Int64(parts[1]) {
+    private func closeGracefully(_ connection: NWConnection) {
+        queue.asyncAfter(deadline: .now() + 0.25) {
+            connection.cancel()
+        }
+    }
+
+    private func processRequest(_ data: Data, over connection: NWConnection) {
+        guard let req = String(data: data, encoding: .utf8),
+              let fileURL = self.ipaURL,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+              let totalSize = (attrs[.size] as? NSNumber)?.int64Value, totalSize > 0 else {
+            let notFound = Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+            connection.send(content: notFound, isComplete: true, completion: .contentProcessed { [weak self] _ in
+                self?.closeGracefully(connection)
+            })
+            return
+        }
+
+        let lines = req.components(separatedBy: "\r\n")
+        let requestLine = lines.first ?? ""
+        let isHead = requestLine.hasPrefix("HEAD ")
+
+        var start: Int64 = 0
+        var end: Int64 = totalSize - 1
+        var isPartial = false
+
+        if let rangeLine = lines.first(where: { $0.lowercased().hasPrefix("range:") }),
+           let eqIdx = rangeLine.range(of: "bytes=", options: .caseInsensitive)?.upperBound {
+            let firstRange = rangeLine[eqIdx...].split(separator: ",").first.map(String.init) ?? ""
+            let spec = firstRange.trimmingCharacters(in: .whitespaces)
+            let parts = spec.split(separator: "-", omittingEmptySubsequences: false)
+            if parts.count == 2 {
+                if parts[0].isEmpty, let suffix = Int64(parts[1]), suffix > 0 {
+                    start = max(0, totalSize - suffix)
+                    end = totalSize - 1
+                    isPartial = true
+                } else if let s = Int64(parts[0]) {
+                    let e = parts[1].isEmpty ? (totalSize - 1) : (Int64(parts[1]) ?? -1)
+                    if s >= 0 && s < totalSize && e >= s {
+                        start = s
                         end = min(e, totalSize - 1)
-                    }
-                    if start <= end && start < totalSize {
                         isPartial = true
+                    } else {
+                        let invalid = Data("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(totalSize)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+                        connection.send(content: invalid, isComplete: true, completion: .contentProcessed { [weak self] _ in
+                            self?.closeGracefully(connection)
+                        })
+                        return
                     }
                 }
             }
-
-            let length = end - start + 1
-            var header = isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
-            header += "Content-Type: application/octet-stream\r\n"
-            header += "Accept-Ranges: bytes\r\n"
-            header += "Content-Length: \(length)\r\n"
-            if isPartial {
-                header += "Content-Range: bytes \(start)-\(end)/\(totalSize)\r\n"
-            }
-            header += "Connection: close\r\n\r\n"
-
-            let headerData = Data(header.utf8)
-            if isHead {
-                connection.send(content: headerData, completion: .contentProcessed { _ in connection.cancel() })
-                return
-            }
-
-            connection.send(content: headerData, completion: .contentProcessed { [weak self] err in
-                guard err == nil, let self else { connection.cancel(); return }
-                self.streamFile(fileURL, from: start, remaining: length, over: connection)
-            })
         }
+
+        let length = end - start + 1
+        var header = isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
+        header += "Content-Type: application/octet-stream\r\n"
+        header += "Accept-Ranges: bytes\r\n"
+        header += "Content-Length: \(length)\r\n"
+        if isPartial {
+            header += "Content-Range: bytes \(start)-\(end)/\(totalSize)\r\n"
+        }
+        header += "Connection: close\r\n\r\n"
+
+        let headerData = Data(header.utf8)
+        if isHead {
+            connection.send(content: headerData, isComplete: true, completion: .contentProcessed { [weak self] _ in
+                self?.closeGracefully(connection)
+            })
+            return
+        }
+
+        connection.send(content: headerData, completion: .contentProcessed { [weak self] err in
+            guard err == nil, let self else { connection.cancel(); return }
+            self.streamFile(fileURL, from: start, remaining: length, over: connection)
+        })
     }
 
     private func streamFile(_ url: URL, from offset: Int64, remaining: Int64, over connection: NWConnection) {
@@ -5046,12 +5178,20 @@ private final class LocalDevIPAServer: @unchecked Sendable {
             connection.cancel()
             return
         }
-        try? fh.seek(toOffset: UInt64(offset))
+        do {
+            try fh.seek(toOffset: UInt64(offset))
+        } catch {
+            try? fh.close()
+            connection.cancel()
+            return
+        }
 
         func sendNext(_ left: Int64) {
             if left <= 0 {
                 try? fh.close()
-                connection.send(content: nil, isComplete: true, completion: .contentProcessed { _ in connection.cancel() })
+                connection.send(content: nil, isComplete: true, completion: .contentProcessed { [weak self] _ in
+                    self?.closeGracefully(connection)
+                })
                 return
             }
             let chunkSize = Int(min(left, 262_144))
