@@ -4040,12 +4040,7 @@ private struct OldVPNPreset: Sendable {
 
 private struct OldVPNAccount: Codable, Sendable {
     let email: String
-    let dsid: String
-    let passwordToken: String
     let storeFront: String
-    let pod: String
-    let cookie: String
-    let name: String
 }
 
 private struct OldVPNSinfItem: Codable, Sendable {
@@ -4060,19 +4055,7 @@ private struct OldVPNDownloadAsset: Codable, Sendable {
 }
 
 private enum OldVPNStorage {
-    private static let accountKey = "oldvpn_apple_account_v1"
-    private static let guidKey = "oldvpn_device_guid_v1"
-    private static let proofPrefix = "oldvpn_store_proof_v1_"
-    
-    static func getDeviceGUID() -> String {
-        if let existing = UserDefaults.standard.string(forKey: guidKey), existing.count == 12 {
-            return existing
-        }
-        let hex = Array("0123456789ABCDEF")
-        let generated = String((0..<12).map { _ in hex[Int.random(in: 0..<hex.count)] })
-        UserDefaults.standard.set(generated, forKey: guidKey)
-        return generated
-    }
+    private static let accountKey = "oldvpn_apple_account_v2"
     
     static func loadAccount() -> OldVPNAccount? {
         guard let data = UserDefaults.standard.data(forKey: accountKey) else { return nil }
@@ -4085,14 +4068,6 @@ private enum OldVPNStorage {
         } else {
             UserDefaults.standard.removeObject(forKey: accountKey)
         }
-    }
-    
-    static func loadStoreProofJSON(guid: String) -> String {
-        return UserDefaults.standard.string(forKey: proofPrefix + guid) ?? #"{"files":{}}"#
-    }
-    
-    static func saveStoreProofJSON(_ json: String, guid: String) {
-        UserDefaults.standard.set(json, forKey: proofPrefix + guid)
     }
 }
 
@@ -4791,13 +4766,26 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
     private func setupHiddenWebEngine() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
-        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
+        let userContent = WKUserContentController()
+        let hookScript = WKUserScript(source: Self.earlyHookJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        userContent.addUserScript(hookScript)
+        config.userContentController = userContent
+        
+        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
         wv.alpha = 0.001
         wv.isUserInteractionEnabled = false
         wv.navigationDelegate = self
         view.addSubview(wv)
         self.webView = wv
         wv.load(URLRequest(url: webEngineURL))
+    }
+    
+    private func formatError(_ error: Error) -> String {
+        let nsErr = error as NSError
+        if let jsMsg = nsErr.userInfo["WKJavaScriptExceptionMessage"] as? String, !jsMsg.isEmpty {
+            return jsMsg
+        }
+        return error.localizedDescription
     }
     
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -5097,6 +5085,11 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         handleReset2FATapped()
         passwordField.text = ""
         refreshModeUI()
+        isEngineReady = false
+        Task { @MainActor in
+            _ = try? await self.webView.evaluateJavaScript("try { localStorage.clear(); } catch(e) {}")
+            self.webView.load(URLRequest(url: self.webEngineURL))
+        }
     }
     
     @objc private func handleLoginTapped() {
@@ -5131,17 +5124,12 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
             }
             do {
                 try await self.ensureEngineReady()
-                let guid = OldVPNStorage.getDeviceGUID()
-                let proofJson = OldVPNStorage.loadStoreProofJSON(guid: guid)
-                
                 let raw = try await self.webView.callAsyncJavaScript(
-                    "return await window.__vpnBridge.login(email, password, code, guid, proofJson);",
+                    "return await window.__vpnBridge.login(email, password, code);",
                     arguments: [
                         "email": email,
                         "password": password,
-                        "code": code,
-                        "guid": guid,
-                        "proofJson": proofJson
+                        "code": code
                     ],
                     in: nil,
                     contentWorld: .page
@@ -5151,14 +5139,10 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
                       let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw NSError(domain: "OldVPN", code: 10, userInfo: [NSLocalizedDescriptionKey: "Phản hồi đăng nhập không hợp lệ."])
                 }
-                if let newProof = obj["storeProofState"] as? String, !newProof.isEmpty {
-                    OldVPNStorage.saveStoreProofJSON(newProof, guid: guid)
-                }
-                if (obj["ok"] as? Bool) == true,
-                   let accDict = obj["account"] as? [String: Any] {
-                    let accData = try JSONSerialization.data(withJSONObject: accDict)
-                    let account = try JSONDecoder().decode(OldVPNAccount.self, from: accData)
-                    OldVPNStorage.saveAccount(account)
+                if (obj["ok"] as? Bool) == true {
+                    let finalEmail = (obj["email"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? email
+                    let storeFront = (obj["storeFront"] as? String) ?? "143441-1,29"
+                    OldVPNStorage.saveAccount(OldVPNAccount(email: finalEmail, storeFront: storeFront))
                     self.needs2FA = false
                     self.codeField.text = ""
                     self.codeField.isHidden = true
@@ -5179,7 +5163,7 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
                 }
             } catch {
                 self.loginStatusLabel.textColor = CSSTheme.red
-                self.loginStatusLabel.text = "Lỗi: \(error.localizedDescription)"
+                self.loginStatusLabel.text = "Lỗi: \(self.formatError(error))"
             }
         }
     }
@@ -5269,7 +5253,7 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
                 self.updateProgress("Bấm \"Cài đặt\" trên hộp thoại iOS và giữ ứng dụng mở vài giây để cài xong \(preset.title) \(preset.targetVersion).", fraction: 1.0)
                 UIApplication.shared.open(itmsURL, options: [:], completionHandler: nil)
             } catch {
-                self.updateProgress("Lỗi: \(error.localizedDescription)", isError: true)
+                self.updateProgress("Lỗi: \(self.formatError(error))", isError: true)
             }
         }
     }
@@ -5351,19 +5335,14 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
     }
     
     private func requestDownloadAsset(account: OldVPNAccount, adamId: String, externalVersionId: String?) async throws -> OldVPNDownloadAsset {
-        let guid = OldVPNStorage.getDeviceGUID()
-        let proofJson = OldVPNStorage.loadStoreProofJSON(guid: guid)
-        let accData = try JSONEncoder().encode(account)
-        let accJson = String(data: accData, encoding: .utf8) ?? "{}"
-        
+        let preferredCountry = countryCode(from: account.storeFront) ?? "US"
         let raw = try await webView.callAsyncJavaScript(
-            "return await window.__vpnBridge.download(accJson, adamId, extVerId, guid, proofJson);",
+            "return await window.__vpnBridge.download(adamId, extVerId, preferredCountry, email);",
             arguments: [
-                "accJson": accJson,
                 "adamId": adamId,
                 "extVerId": externalVersionId ?? "",
-                "guid": guid,
-                "proofJson": proofJson
+                "preferredCountry": preferredCountry,
+                "email": account.email
             ],
             in: nil,
             contentWorld: .page
@@ -5375,9 +5354,6 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
             throw NSError(domain: "OldVPN", code: 40, userInfo: [NSLocalizedDescriptionKey: "Phản hồi tải từ Apple không hợp lệ."])
         }
         
-        if let newProof = obj["storeProofState"] as? String, !newProof.isEmpty {
-            OldVPNStorage.saveStoreProofJSON(newProof, guid: guid)
-        }
         if (obj["tokenExpired"] as? Bool) == true {
             OldVPNStorage.saveAccount(nil)
             refreshModeUI()
@@ -5393,48 +5369,67 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         return try JSONDecoder().decode(OldVPNDownloadAsset.self, from: assetData)
     }
     
-    // MARK: - Bridge JS chạy trên ngữ cảnh https://hoaanhdao.netlify.app/ipa (tái sử dụng SAP WASM)
+    // MARK: - Hook fetch & dialog ngay khi trang bắt đầu tải để bắt nguyên văn dữ liệu Apple từ app.js
+    private static let earlyHookJS: String = #"""
+    (() => {
+      if (window.__vpnEarlyHooked) return;
+      window.__vpnEarlyHooked = true;
+      window.__vpnDownloadEvents = [];
+      window.__vpnAuthEvents = [];
+      window.__vpnLastAlert = "";
+
+      window.alert = (msg) => { window.__vpnLastAlert = String(msg || ""); };
+      window.confirm = () => true;
+
+      const origFetch = window.fetch.bind(window);
+      window.fetch = async function(input, init) {
+        let reqUrl = "";
+        let reqTarget = "";
+        try {
+          reqUrl = typeof input === "string" ? input : (input && input.url) || "";
+          if (init && typeof init.body === "string" && init.body.trim().startsWith("{")) {
+            const parsedBody = JSON.parse(init.body);
+            if (parsedBody && typeof parsedBody.url === "string") {
+              reqTarget = parsedBody.url;
+            }
+          }
+        } catch (_) {}
+
+        const res = await origFetch(input, init);
+        try {
+          const checkUrl = (reqTarget || reqUrl).toLowerCase();
+          if (
+            checkUrl.includes("volumestoredownloadproduct") ||
+            checkUrl.includes("authenticate") ||
+            checkUrl.includes("/auth/v1/native")
+          ) {
+            const cloned = res.clone();
+            cloned.text().then(rawText => {
+              const record = {
+                url: reqTarget || reqUrl,
+                status: res.status,
+                rawText: rawText || "",
+                time: Date.now()
+              };
+              if (checkUrl.includes("volumestoredownloadproduct")) {
+                window.__vpnDownloadEvents.push(record);
+              } else {
+                window.__vpnAuthEvents.push(record);
+              }
+            }).catch(() => {});
+          }
+        } catch (_) {}
+        return res;
+      };
+    })();
+    """#
+    
+    // MARK: - Bridge JS điều khiển trực tiếp app.js & sap-signer.js trên hoaanhdao.netlify.app/ipa
     private static let bridgeBootstrapJS: String = #"""
     (() => {
       if (window.__vpnBridge) return "ready";
-      const UA = "Configurator/2.21 (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6";
-      const kbCache = new Map();
-      let cachedProxy = null;
 
-      async function resolveProxyEndpoint() {
-        if (cachedProxy) return cachedProxy;
-        const scripts = Array.from(document.scripts || []);
-        const appScript = scripts.find(s => s.src && /app\.js(\?|$)/.test(s.src));
-        const candidates = appScript ? [appScript.src] : ["/app.js", "/ipa/app.js"];
-        for (const src of candidates) {
-          try {
-            const r = await fetch(src, { cache: "no-store" });
-            if (r.ok) {
-              const txt = await r.text();
-              const m = txt.match(/PROXY_ENDPOINT\s*=\s*["']([^"']+)["']/);
-              if (m && m[1]) {
-                cachedProxy = m[1];
-                return cachedProxy;
-              }
-            }
-          } catch (_) {}
-        }
-        cachedProxy = "/.netlify/functions/proxy";
-        return cachedProxy;
-      }
-
-      async function waitForSap() {
-        if (typeof window.loadSapSigner === "function") {
-          await window.loadSapSigner();
-        }
-        for (let i = 0; i < 120; i++) {
-          if (typeof window.sapInitialize === "function" && typeof window.sapGenerateKBSync === "function") {
-            return;
-          }
-          await new Promise(r => setTimeout(r, 100));
-        }
-        throw new Error("Không tải được SAP WASM từ hoaanhdao.netlify.app/ipa");
-      }
+      const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
       function escapeXml(str) {
         return String(str)
@@ -5452,22 +5447,24 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         return btoa(bin);
       }
 
-      function buildPlistXml(dict) {
-        let inner = "";
-        for (const [k, v] of Object.entries(dict)) {
-          if (v === undefined || v === null) continue;
-          inner += `<key>${escapeXml(k)}</key>`;
-          if (typeof v === "object" && v.__data) {
-            inner += `<data>${v.__data}</data>`;
-          } else if (typeof v === "boolean") {
-            inner += v ? "<true/>" : "<false/>";
-          } else if (typeof v === "number") {
-            inner += `<integer>${v}</integer>`;
-          } else {
-            inner += `<string>${escapeXml(v)}</string>`;
-          }
+      function serializePlistValue(v) {
+        if (v === null || v === undefined) return "<string></string>";
+        if (typeof v === "boolean") return v ? "<true/>" : "<false/>";
+        if (typeof v === "number") {
+          return Number.isInteger(v) ? `<integer>${v}</integer>` : `<real>${v}</real>`;
         }
-        return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>${inner}</dict></plist>`;
+        if (Array.isArray(v)) {
+          return `<array>${v.map(serializePlistValue).join("")}</array>`;
+        }
+        if (typeof v === "object") {
+          let inner = "";
+          for (const [k, val] of Object.entries(v)) {
+            if (val === undefined || val === null) continue;
+            inner += `<key>${escapeXml(k)}</key>${serializePlistValue(val)}`;
+          }
+          return `<dict>${inner}</dict>`;
+        }
+        return `<string>${escapeXml(v)}</string>`;
       }
 
       function parsePlistNode(node) {
@@ -5512,6 +5509,28 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         return { doc, plist: parsePlistNode(root.firstElementChild) };
       }
 
+      function extractRecord(rec) {
+        let xmlText = "";
+        let plistObj = null;
+        let headers = {};
+        try {
+          const j = JSON.parse(rec.rawText);
+          if (j && typeof j === "object") {
+            if (typeof j.text === "string") xmlText = j.text;
+            if (j.plist && typeof j.plist === "object") plistObj = j.plist;
+            if (j.headers && typeof j.headers === "object") headers = j.headers;
+          }
+        } catch (_) {
+          xmlText = rec.rawText || "";
+        }
+        const parsed = parsePlistXml(xmlText);
+        return {
+          doc: parsed.doc,
+          plist: parsed.plist || plistObj,
+          headers
+        };
+      }
+
       function extractMetadataPlistBase64(doc, fallbackObj, email) {
         const ser = new XMLSerializer();
         let dictXml = null;
@@ -5525,9 +5544,7 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
           }
         }
         if (!dictXml && fallbackObj && typeof fallbackObj === "object") {
-          const built = buildPlistXml(fallbackObj);
-          const m = built.match(/<dict>[\s\S]*<\/dict>/);
-          if (m) dictXml = m[0];
+          dictXml = serializePlistValue(fallbackObj);
         }
         if (!dictXml) return "";
         if (email && !dictXml.includes("<key>apple-id</key>")) {
@@ -5538,482 +5555,276 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         return utf8ToBase64(full);
       }
 
-      function mergeCookies(existing, setCookies) {
-        const jar = new Map();
-        if (existing) {
-          for (const part of existing.split(";")) {
-            const idx = part.indexOf("=");
-            if (idx > 0) jar.set(part.slice(0, idx).trim(), part.slice(idx + 1).trim());
-          }
-        }
-        if (Array.isArray(setCookies)) {
-          for (const sc of setCookies) {
-            const first = String(sc).split(";")[0];
-            const idx = first.indexOf("=");
-            if (idx > 0) jar.set(first.slice(0, idx).trim(), first.slice(idx + 1).trim());
-          }
-        }
-        return Array.from(jar.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
+      function setInputValue(el, val) {
+        if (!el) return;
+        el.value = val;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
       }
 
-      function isBuyHost(host) {
-        const h = (host || "").toLowerCase();
-        return h === "buy.itunes.apple.com" || /^p\d+-buy\.itunes\.apple\.com$/.test(h);
+      function isAccountOnline() {
+        const dot = document.getElementById("accountDot");
+        return Boolean(dot && !dot.classList.contains("offline"));
       }
 
-      function normalizeAuthEndpoint(rawUrl) {
-        try {
-          const u = new URL(rawUrl);
-          if (u.protocol !== "https:") return null;
-          const host = u.hostname.toLowerCase();
-          if (host === "auth.itunes.apple.com") {
-            if (["/auth/v1/native", "/auth/v1/native/", "/auth/v1/native/fast", "/auth/v1/native/fast/"].includes(u.pathname)) {
-              return u.toString();
-            }
-            return null;
-          }
-          if (isBuyHost(host) && (u.pathname === "/WebObjects/MZFinance.woa/wa/authenticate" || u.pathname === "/WebObjects/MZFinance.woa/wa/authenticate/")) {
-            u.pathname = "/WebObjects/MZFinance.woa/wa/authenticate/";
-            return u.toString();
-          }
-        } catch (_) {}
-        return null;
+      function clickTab(name) {
+        const btn = document.querySelector(`.tab[data-tab="${name}"]`);
+        if (btn) btn.click();
       }
 
-      function needsStoreProof(rawUrl) {
-        try {
-          const u = new URL(rawUrl);
-          if (u.protocol !== "https:") return false;
-          const host = u.hostname.toLowerCase();
-          const p = u.pathname;
-          if (host === "auth.itunes.apple.com") {
-            return ["/auth/v1/native", "/auth/v1/native/", "/auth/v1/native/fast", "/auth/v1/native/fast/"].includes(p);
-          }
-          if (isBuyHost(host)) {
-            return [
-              "/WebObjects/MZFinance.woa/wa/buyProduct",
-              "/WebObjects/MZFinance.woa/wa/buyProduct/",
-              "/WebObjects/MZBuy.woa/wa/buyProduct",
-              "/WebObjects/MZBuy.woa/wa/buyProduct/",
-              "/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct",
-              "/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct/"
-            ].includes(p);
-          }
-        } catch (_) {}
-        return false;
-      }
-
-      async function proxyFetch(options) {
-        const proxyURL = await resolveProxyEndpoint();
-        const headers = { ...(options.headers || {}) };
-        if (!Object.keys(headers).some(k => k.toLowerCase() === "user-agent")) {
-          headers["User-Agent"] = UA;
-        }
-        const resp = await fetch(proxyURL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...options, headers })
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error(data.error || ("Proxy HTTP " + resp.status));
-        return data;
-      }
-
-      async function sapSignBody(guid, xmlString, sapOptions) {
-        const b64 = utf8ToBase64(xmlString);
-        try {
-          await window.sapInitialize(guid, sapOptions);
-          try {
-            return await window.sapSign(b64);
-          } finally {
-            await window.sapClose().catch(() => {});
-          }
-        } catch (_) {
-          await window.sapClose().catch(() => {});
-          return await window.sapSignOnce(guid, b64, sapOptions);
-        }
-      }
-
-      async function sendAppleRequest({ url, bodyXml, baseHeaders, guid, proofBox, sapOptions, authentication = false }) {
-        const strippedBase = {};
-        for (const [k, v] of Object.entries(baseHeaders || {})) {
-          const lk = k.toLowerCase();
-          if (lk !== "x-apple-amd" && lk !== "x-apple-amd-m") strippedBase[k] = v;
-        }
-
-        let bufferedProof = null;
-        let didReset = false;
-        let didProvision = false;
-
-        for (let proofAttempt = 0; proofAttempt < 3; proofAttempt++) {
-          let resp = null;
-          let parsed = { doc: null, plist: null };
-          const maxTransport = authentication ? 2 : 1;
-
-          for (let tAttempt = 0; tAttempt < maxTransport; tAttempt++) {
-            let currentUrl = url;
-            let cookieJar = strippedBase["Cookie"] || "";
-
-            for (let hop = 0; hop < 6; hop++) {
-              let proofHeaders = {};
-              if (needsStoreProof(currentUrl)) {
-                if (bufferedProof) {
-                  proofHeaders = bufferedProof;
-                  bufferedProof = null;
-                } else if (proofBox.state && proofBox.state.files && Object.keys(proofBox.state.files).length > 0) {
-                  try {
-                    const raw = await window.sapStoreProofHeaders(JSON.stringify(proofBox.state), sapOptions);
-                    const res = JSON.parse(raw);
-                    if (res.state) proofBox.state = res.state;
-                    if (res.provisioned && res.headers && res.headers["X-Apple-AMD"] && res.headers["X-Apple-AMD-M"]) {
-                      proofHeaders = {
-                        "X-Apple-AMD": res.headers["X-Apple-AMD"],
-                        "X-Apple-AMD-M": res.headers["X-Apple-AMD-M"]
-                      };
-                    }
-                  } catch (_) {
-                    proofBox.state = { files: {} };
-                  }
-                }
-              }
-
-              const reqHeaders = { ...strippedBase, ...proofHeaders };
-              if (cookieJar) reqHeaders["Cookie"] = cookieJar;
-
-              resp = await proxyFetch({
-                url: currentUrl,
-                method: "POST",
-                headers: reqHeaders,
-                body: bodyXml,
-                followRedirects: false,
-                parsePlist: true
-              });
-
-              cookieJar = mergeCookies(cookieJar, resp.setCookies);
-              const loc = resp.headers && resp.headers.location;
-              if ([301, 302, 303, 307, 308].includes(resp.status) && loc) {
-                const rawNext = new URL(loc, currentUrl);
-                if (rawNext.protocol !== "https:" || !rawNext.hostname.endsWith(".apple.com")) {
-                  throw new Error("Redirect không hợp lệ: " + rawNext.hostname);
-                }
-                if (authentication) {
-                  const norm = normalizeAuthEndpoint(rawNext.toString());
-                  if (!norm) throw new Error("Đường dẫn đăng nhập không hợp lệ: " + rawNext.toString());
-                  currentUrl = norm;
-                } else {
-                  currentUrl = rawNext.toString();
-                }
-                continue;
-              }
-              break;
-            }
-
-            resp.mergedCookie = cookieJar;
-            resp.finalUrl = currentUrl;
-            parsed = parsePlistXml(resp.text || "");
-            if (!parsed.plist && resp.plist) parsed.plist = resp.plist;
-
-            const h = resp.headers || {};
-            const action = ((h["x-apple-amd-action"] || "") || "").trim().toUpperCase();
-            if (action === "SP" || action === "RP") break;
-            if (resp.status === 200 && parsed.plist) break;
-            if (authentication && tAttempt === 0 && (resp.status === 200 || resp.status === 204 || resp.status === 403 || resp.status === 404 || resp.status >= 500)) {
-              await new Promise(r => setTimeout(r, 1000));
-              continue;
-            }
-            break;
-          }
-
-          const h = resp.headers || {};
-          let action = (h["x-apple-amd-action"] || "").trim().toUpperCase();
-          if (!action && parsed.plist && typeof parsed.plist.customerMessage === "string" && parsed.plist.customerMessage.startsWith("AMD-Action:")) {
-            action = parsed.plist.customerMessage.split(":").pop().trim().toUpperCase();
-          }
-
-          if (action === "RP") {
-            if (didReset) throw new Error("Xác minh thiết bị (RP) thất bại.");
-            didReset = true;
-            proofBox.state = { files: {} };
-            bufferedProof = null;
-            continue;
-          }
-          if (action === "SP") {
-            const challenge = (h["x-apple-amd-data"] || "").trim();
-            if (!challenge || didProvision) throw new Error("Xác minh thiết bị (SP) thất bại.");
-            didProvision = true;
-            const raw = await window.sapStoreProvision(JSON.stringify(proofBox.state || { files: {} }), challenge, guid, sapOptions);
-            const res = JSON.parse(raw);
-            if (res.state) proofBox.state = res.state;
-            if (res.provisioned && res.headers && res.headers["X-Apple-AMD"] && res.headers["X-Apple-AMD-M"]) {
-              bufferedProof = {
-                "X-Apple-AMD": res.headers["X-Apple-AMD"],
-                "X-Apple-AMD-M": res.headers["X-Apple-AMD-M"]
-              };
-              continue;
-            }
-            throw new Error("Thiết lập StoreProof thất bại.");
-          }
-
-          return { resp, plist: parsed.plist, doc: parsed.doc };
-        }
-        throw new Error("Xác minh StoreProof thất bại sau nhiều lần thử.");
-      }
-
-      async function fetchAuthEndpoint(guid) {
-        const fallback = "https://auth.itunes.apple.com/auth/v1/native/fast";
-        try {
-          const resp = await proxyFetch({
-            url: `https://init.itunes.apple.com/bag.xml?guid=${guid}`,
-            method: "GET",
-            headers: { Accept: "application/xml" },
-            followRedirects: true,
-            parsePlist: true
-          });
-          const parsed = parsePlistXml(resp.text || "");
-          const p = parsed.plist || resp.plist || {};
-          const bag = p.urlBag || p;
-          if (typeof bag.authenticateAccount === "string") {
-            const norm = normalizeAuthEndpoint(bag.authenticateAccount);
-            if (norm) return norm;
-          }
-        } catch (_) {}
-        return fallback;
-      }
-
-      function phoneStorefront(email) {
-        const s = String(email || "").trim();
-        if (s.startsWith("+84")) return "143471-1,29";
-        if (s.startsWith("+1")) return "143441-1,29";
-        if (s.startsWith("+86")) return "143465-1,29";
-        if (s.startsWith("+81")) return "143462-1,29";
-        if (s.startsWith("+852")) return "143463-1,29";
-        return null;
+      function submitForm(form) {
+        if (!form) return;
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       }
 
       window.__vpnBridge = {
-        async login(email, password, code, guid, proofJson) {
-          await waitForSap();
-          const proxyURL = await resolveProxyEndpoint();
-          const sapOptions = { proxyURL };
-          let stateObj = { files: {} };
-          try { stateObj = JSON.parse(proofJson || '{"files":{}}'); } catch (_) {}
-          const proofBox = { state: stateObj };
+        async login(email, password, code) {
+          try {
+            clickTab("account");
+            const form = document.getElementById("loginForm");
+            const emailEl = document.getElementById("loginEmail");
+            const passEl = document.getElementById("loginPassword");
+            const codeEl = document.getElementById("loginCode");
+            const codeGroup = document.getElementById("loginCodeGroup");
+            const loginBtn = document.getElementById("loginBtn");
+            const cancel2faBtn = document.getElementById("cancel2faBtn");
+            const statusEl = document.getElementById("loginStatus");
 
-          const endpoint = await fetchAuthEndpoint(guid);
-          const bodyXml = buildPlistXml({
-            appleId: email,
-            attempt: code ? "2" : "1",
-            guid,
-            password: password + (code || ""),
-            rmp: "0",
-            why: "signIn"
-          });
-          const signature = await sapSignBody(guid, bodyXml, sapOptions);
-          const headers = {
-            "Content-Type": "application/x-apple-plist",
-            "X-Apple-ActionSignature": signature
-          };
-          const sf = phoneStorefront(email);
-          if (sf) headers["X-Apple-Store-Front"] = sf;
+            if (!form || !emailEl || !passEl || !loginBtn) {
+              return JSON.stringify({ ok: false, message: "Trang web chưa tải xong giao diện đăng nhập." });
+            }
 
-          const { resp, plist } = await sendAppleRequest({
-            url: endpoint,
-            bodyXml,
-            baseHeaders: headers,
-            guid,
-            proofBox,
-            sapOptions,
-            authentication: true
-          });
+            if (!code && cancel2faBtn && !cancel2faBtn.classList.contains("hidden")) {
+              cancel2faBtn.click();
+              await sleep(100);
+            }
 
-          const outProof = JSON.stringify(proofBox.state || { files: {} });
-          if (!plist) {
+            const wasOnline = isAccountOnline();
+            const prevAuthCount = (window.__vpnAuthEvents || []).length;
+            const prevStatus = (statusEl && statusEl.textContent) || "";
+            window.__vpnLastAlert = "";
+
+            setInputValue(emailEl, email);
+            setInputValue(passEl, password);
+            if (codeEl) setInputValue(codeEl, code || "");
+
+            submitForm(form);
+
+            let sawBusy = false;
+            const deadline = Date.now() + 55000;
+            while (Date.now() < deadline) {
+              await sleep(250);
+
+              const busy = Boolean(loginBtn.disabled);
+              if (busy) sawBusy = true;
+
+              const authEvents = (window.__vpnAuthEvents || []).slice(prevAuthCount);
+              for (let i = authEvents.length - 1; i >= 0; i--) {
+                const { plist, headers } = extractRecord(authEvents[i]);
+                if (plist && plist.passwordToken && plist.dsPersonId) {
+                  await sleep(350);
+                  const accInfo = plist.accountInfo || {};
+                  const sf = (headers && (headers["x-set-apple-store-front"] || headers["X-Set-Apple-Store-Front"])) || "143441-1,29";
+                  return JSON.stringify({
+                    ok: true,
+                    email: accInfo.appleId || email,
+                    storeFront: String(sf)
+                  });
+                }
+              }
+
+              if (!code && codeGroup && !codeGroup.classList.contains("hidden") && !busy) {
+                const msg = (statusEl && statusEl.textContent && statusEl.textContent.trim()) || "Apple đã gửi mã 2FA (6 số) tới thiết bị tin cậy của bạn.";
+                return JSON.stringify({ ok: false, needs2FA: true, message: msg });
+              }
+
+              if (!wasOnline && isAccountOnline() && !busy) {
+                return JSON.stringify({ ok: true, email, storeFront: "143441-1,29" });
+              }
+
+              const curStatus = (statusEl && statusEl.textContent && statusEl.textContent.trim()) || "";
+              if (!busy && (sawBusy || authEvents.length > 0 || (curStatus && curStatus !== prevStatus))) {
+                if (curStatus && !/đang|loading|chờ|kết nối|khởi tạo/i.test(curStatus)) {
+                  if (/thành công|đã đăng nhập/i.test(curStatus) && isAccountOnline()) {
+                    return JSON.stringify({ ok: true, email, storeFront: "143441-1,29" });
+                  }
+                  if (!code && codeGroup && !codeGroup.classList.contains("hidden")) {
+                    return JSON.stringify({ ok: false, needs2FA: true, message: curStatus });
+                  }
+                  return JSON.stringify({ ok: false, needs2FA: false, message: curStatus });
+                }
+                if (window.__vpnLastAlert) {
+                  return JSON.stringify({ ok: false, needs2FA: false, message: window.__vpnLastAlert });
+                }
+              }
+            }
+
+            const finalStatus = (statusEl && statusEl.textContent && statusEl.textContent.trim()) || "";
             return JSON.stringify({
               ok: false,
-              message: `Apple trả về dữ liệu lạ (HTTP ${resp.status}). Vui lòng thử lại.`,
-              storeProofState: outProof
+              message: finalStatus || "Quá thời gian phản hồi từ Apple. Vui lòng thử lại."
             });
+          } catch (err) {
+            return JSON.stringify({ ok: false, message: (err && err.message) ? err.message : String(err) });
           }
-
-          if (plist.passwordToken && plist.dsPersonId) {
-            const h = resp.headers || {};
-            const accInfo = plist.accountInfo || {};
-            const addr = accInfo.address || {};
-            const fullName = [addr.firstName, addr.lastName].filter(Boolean).join(" ") || accInfo.appleId || email;
-            return JSON.stringify({
-              ok: true,
-              account: {
-                email: accInfo.appleId || email,
-                dsid: String(plist.dsPersonId),
-                passwordToken: String(plist.passwordToken),
-                storeFront: String(h["x-set-apple-store-front"] || sf || "143441-1,29"),
-                pod: String(h["pod"] || ""),
-                cookie: resp.mergedCookie || "",
-                name: fullName
-              },
-              storeProofState: outProof
-            });
-          }
-
-          const failureType = String(plist.failureType || "");
-          const customerMessage = String(plist.customerMessage || "");
-          const is2FA = !code && (
-            customerMessage === "MZFinance.BadLogin.Configurator_message" ||
-            (failureType === "" && customerMessage.length > 0) ||
-            /verification|two-factor|code|xác minh/i.test(customerMessage)
-          );
-          if (is2FA) {
-            return JSON.stringify({
-              ok: false,
-              needs2FA: true,
-              message: "Apple đã gửi mã 2FA (6 số) đến thiết bị tin cậy của bạn. Hãy nhập mã vào ô trên.",
-              storeProofState: outProof
-            });
-          }
-
-          return JSON.stringify({
-            ok: false,
-            needs2FA: false,
-            message: customerMessage || (failureType ? `Lỗi Apple (${failureType})` : "Sai Apple ID hoặc mật khẩu."),
-            storeProofState: outProof
-          });
         },
 
-        async download(accJson, adamId, extVerId, guid, proofJson) {
-          await waitForSap();
-          const proxyURL = await resolveProxyEndpoint();
-          const sapOptions = { proxyURL };
-          const acc = JSON.parse(accJson);
-          let stateObj = { files: {} };
-          try { stateObj = JSON.parse(proofJson || '{"files":{}}'); } catch (_) {}
-          const proofBox = { state: stateObj };
-
-          const kbKey = `${guid}:${acc.dsid}`;
-          let kbsync = kbCache.get(kbKey);
-          if (!kbsync) {
-            kbsync = await window.sapGenerateKBSync(guid, acc.dsid, sapOptions);
-            if (kbsync) kbCache.set(kbKey, kbsync);
-          }
-
-          const host = acc.pod ? `p${acc.pod}-buy.itunes.apple.com` : "buy.itunes.apple.com";
-          const downloadUrl = `https://${host}/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct?guid=${guid}`;
-
-          const makeHeaders = () => {
-            const h = {
-              "Content-Type": "application/x-apple-plist",
-              "X-Dsid": String(acc.dsid),
-              "iCloud-DSID": String(acc.dsid),
-              "X-Token": String(acc.passwordToken)
-            };
-            if (acc.storeFront) h["X-Apple-Store-Front"] = acc.storeFront;
-            if (acc.cookie) h["Cookie"] = acc.cookie;
-            return h;
-          };
-
-          const dlPayload = {
-            creditDisplay: "",
-            guid,
-            kbsync: { __data: kbsync },
-            salableAdamId: String(adamId)
-          };
-          if (extVerId) dlPayload.externalVersionId = String(extVerId);
-          const dlBodyXml = buildPlistXml(dlPayload);
-
-          const performDownload = async () => sendAppleRequest({
-            url: downloadUrl,
-            bodyXml: dlBodyXml,
-            baseHeaders: makeHeaders(),
-            guid,
-            proofBox,
-            sapOptions,
-            authentication: false
-          });
-
-          let result = await performDownload();
-          let plist = result.plist || {};
-          let failureType = String(plist.failureType || "");
-
-          // Nếu tài khoản chưa từng tải app miễn phí này (9610 = License Not Found), tự động mua giá 0đ rồi tải lại
-          if (failureType === "9610") {
-            const buyUrl = `https://${host}/WebObjects/MZBuy.woa/wa/buyProduct`;
-            const buyBodyXml = buildPlistXml({
-              appExtVrsId: "0",
-              buyWithoutAuthorization: "true",
-              guid,
-              hasAskedToFulfillPreorder: "true",
-              hasDoneAgeCheck: "true",
-              needDiv: "0",
-              origPage: "Software-" + adamId,
-              origPageLocation: "Buy",
-              price: "0",
-              pricingParameters: "STDQ",
-              productType: "C",
-              salableAdamId: String(adamId)
-            });
-            const buySig = await sapSignBody(guid, buyBodyXml, sapOptions);
-            const buyHeaders = makeHeaders();
-            buyHeaders["X-Apple-ActionSignature"] = buySig;
-
-            const buyRes = await sendAppleRequest({
-              url: buyUrl,
-              bodyXml: buyBodyXml,
-              baseHeaders: buyHeaders,
-              guid,
-              proofBox,
-              sapOptions,
-              authentication: false
-            });
-            const buyPlist = buyRes.plist || {};
-            if (buyPlist.failureType && String(buyPlist.failureType) !== "") {
-              return JSON.stringify({
-                ok: false,
-                message: "Tài khoản Apple ID này chưa mua/sở hữu ứng dụng này trên App Store (" + (buyPlist.customerMessage || buyPlist.failureType) + ").",
-                storeProofState: JSON.stringify(proofBox.state || { files: {} })
-              });
+        async download(adamId, extVerId, preferredCountry, email) {
+          try {
+            if (!isAccountOnline()) {
+              return JSON.stringify({ ok: false, tokenExpired: true, message: "Phiên đăng nhập Apple đã hết hạn." });
             }
-            result = await performDownload();
-            plist = result.plist || {};
-            failureType = String(plist.failureType || "");
-          }
 
-          const outProof = JSON.stringify(proofBox.state || { files: {} });
+            clickTab("search");
+            const searchForm = document.getElementById("searchForm");
+            const searchInput = document.getElementById("searchInput");
+            const countrySelect = document.getElementById("countrySelect");
+            const platformSelect = document.getElementById("platformSelect");
+            const searchBtn = document.getElementById("searchBtn");
+            const searchResults = document.getElementById("searchResults");
+            const detailSection = document.getElementById("appDetailSection");
+            const manualInput = document.getElementById("manualVersionInput");
+            const manualBtn = document.getElementById("manualDownloadBtn");
+            const latestBtn = document.getElementById("downloadLatestBtn");
+            const searchStatus = document.getElementById("searchStatus");
+            const versionStatus = document.getElementById("versionStatus");
+            const resultBody = document.getElementById("downloadResultBody");
 
-          if (failureType === "2034" || failureType === "2042") {
+            if (!searchForm || !searchInput || !detailSection) {
+              return JSON.stringify({ ok: false, message: "Trang web chưa sẵn sàng để tìm ứng dụng." });
+            }
+
+            if (platformSelect) setInputValue(platformSelect, "software");
+
+            const countriesToTry = [];
+            if (preferredCountry) countriesToTry.push(preferredCountry);
+            if (!countriesToTry.includes("US")) countriesToTry.push("US");
+            if (!countriesToTry.includes("VN")) countriesToTry.push("VN");
+
+            let openedDetail = false;
+            for (const c of countriesToTry) {
+              if (countrySelect) {
+                const hasOpt = Array.from(countrySelect.options).some(o => o.value === c);
+                setInputValue(countrySelect, hasOpt ? c : "US");
+              }
+              detailSection.classList.add("hidden");
+              setInputValue(searchInput, String(adamId));
+              submitForm(searchForm);
+
+              const searchDeadline = Date.now() + 18000;
+              while (Date.now() < searchDeadline) {
+                await sleep(250);
+                if (!detailSection.classList.contains("hidden")) {
+                  openedDetail = true;
+                  break;
+                }
+                if (searchResults && searchResults.children.length > 0 && (!searchBtn || !searchBtn.disabled)) {
+                  const first = searchResults.firstElementChild;
+                  const clickTarget = first.querySelector("button") || first;
+                  clickTarget.click();
+                  await sleep(400);
+                  if (!detailSection.classList.contains("hidden")) {
+                    openedDetail = true;
+                    break;
+                  }
+                }
+                if (searchBtn && !searchBtn.disabled && searchStatus && /không tìm thấy|lỗi/i.test(searchStatus.textContent || "")) {
+                  break;
+                }
+              }
+              if (openedDetail) break;
+            }
+
+            if (!openedDetail) {
+              const msg = (searchStatus && searchStatus.textContent && searchStatus.textContent.trim()) || "Không mở được thông tin ứng dụng trên App Store.";
+              return JSON.stringify({ ok: false, message: msg });
+            }
+
+            const prevDlCount = (window.__vpnDownloadEvents || []).length;
+            window.__vpnLastAlert = "";
+
+            const actionBtn = extVerId ? manualBtn : latestBtn;
+            if (extVerId && manualInput) {
+              setInputValue(manualInput, String(extVerId));
+            }
+            if (!actionBtn) {
+              return JSON.stringify({ ok: false, message: "Không tìm thấy nút tải trên trang." });
+            }
+            actionBtn.click();
+
+            const dlDeadline = Date.now() + 60000;
+            let lastFailure = null;
+            let sawBusy = false;
+
+            while (Date.now() < dlDeadline) {
+              await sleep(300);
+              if (actionBtn.disabled) sawBusy = true;
+
+              const events = (window.__vpnDownloadEvents || []).slice(prevDlCount);
+              for (let i = events.length - 1; i >= 0; i--) {
+                const { doc, plist } = extractRecord(events[i]);
+                if (!plist) continue;
+
+                const song = Array.isArray(plist.songList) ? plist.songList[0] : null;
+                if (song && song.URL) {
+                  const sinfs = Array.isArray(song.sinfs)
+                    ? song.sinfs.map((s, idx) => ({
+                        id: Number(s && s.id !== undefined ? s.id : idx),
+                        sinfBase64: String((s && s.sinf) || "").replace(/\s+/g, "")
+                      }))
+                    : [];
+                  const metadataPlistBase64 = extractMetadataPlistBase64(doc, song.metadata, email);
+                  return JSON.stringify({
+                    ok: true,
+                    asset: {
+                      downloadURL: String(song.URL),
+                      sinfs,
+                      metadataPlistBase64
+                    }
+                  });
+                }
+
+                const ft = String(plist.failureType || "");
+                if (ft === "2034" || ft === "2042") {
+                  return JSON.stringify({
+                    ok: false,
+                    tokenExpired: true,
+                    message: "Phiên đăng nhập Apple đã hết hạn."
+                  });
+                }
+                if (ft && ft !== "9610") {
+                  lastFailure = String(plist.customerMessage || `Apple báo lỗi (${ft})`);
+                } else if (ft === "9610") {
+                  lastFailure = "Tài khoản Apple ID này chưa nhận/mua ứng dụng trên App Store (lỗi 9610).";
+                }
+              }
+
+              if (!actionBtn.disabled && (sawBusy || events.length > 0)) {
+                await sleep(1000);
+                const latestEvents = (window.__vpnDownloadEvents || []).slice(prevDlCount);
+                const hasSong = latestEvents.some(ev => {
+                  const r = extractRecord(ev);
+                  return r.plist && Array.isArray(r.plist.songList) && r.plist.songList[0] && r.plist.songList[0].URL;
+                });
+                if (hasSong) continue;
+
+                const errText =
+                  lastFailure ||
+                  window.__vpnLastAlert ||
+                  (versionStatus && versionStatus.textContent && versionStatus.textContent.trim()) ||
+                  (resultBody && resultBody.textContent && resultBody.textContent.trim()) ||
+                  "Không lấy được liên kết tải từ Apple.";
+                return JSON.stringify({ ok: false, message: errText });
+              }
+            }
+
             return JSON.stringify({
               ok: false,
-              tokenExpired: true,
-              message: "Phiên đăng nhập Apple đã hết hạn.",
-              storeProofState: outProof
+              message: lastFailure || "Quá thời gian chờ phản hồi tải từ Apple."
             });
+          } catch (err) {
+            return JSON.stringify({ ok: false, message: (err && err.message) ? err.message : String(err) });
           }
-
-          const song = Array.isArray(plist.songList) ? plist.songList[0] : null;
-          if (!song || !song.URL) {
-            return JSON.stringify({
-              ok: false,
-              message: String(plist.customerMessage || (failureType ? `Apple báo lỗi (${failureType})` : "Không lấy được link tải IPA từ Apple.")),
-              storeProofState: outProof
-            });
-          }
-
-          const sinfs = Array.isArray(song.sinfs)
-            ? song.sinfs.map((s, idx) => ({
-                id: Number(s && s.id !== undefined ? s.id : idx),
-                sinfBase64: String((s && s.sinf) || "").replace(/\s+/g, "")
-              }))
-            : [];
-
-          const metadataPlistBase64 = extractMetadataPlistBase64(result.doc, song.metadata, acc.email);
-
-          return JSON.stringify({
-            ok: true,
-            asset: {
-              downloadURL: String(song.URL),
-              sinfs,
-              metadataPlistBase64
-            },
-            storeProofState: outProof
-          });
         }
       };
 
