@@ -984,15 +984,30 @@ struct SideJITServerConfigView: View {
 }
 
 #if !os(tvOS)
-// MARK: - Trình cài đặt LocalDevVPN (1.3.0)
+// MARK: - Trình cài đặt VPN Phiên Bản Cũ (LocalDevVPN 1.3.0 & Egern 2.21.0)
 
 private enum OldVPNTheme {
-    static let light = UIColor { trait in
+    static let bgGradientStart = UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 17/255, green: 19/255, blue: 31/255, alpha: 1.0)
-            : UIColor(red: 245/255, green: 248/255, blue: 255/255, alpha: 1.0)
+            : UIColor(red: 243/255, green: 226/255, blue: 255/255, alpha: 1.0)
     }
-    static let white = UIColor { trait in
+    static let bgGradientEnd = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 12/255, green: 23/255, blue: 38/255, alpha: 1.0)
+            : UIColor(red: 224/255, green: 246/255, blue: 255/255, alpha: 1.0)
+    }
+    static let heroStart = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 22/255, green: 106/255, blue: 228/255, alpha: 0.94)
+            : UIColor(red: 0/255, green: 123/255, blue: 255/255, alpha: 0.96)
+    }
+    static let heroEnd = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 98/255, green: 54/255, blue: 184/255, alpha: 0.92)
+            : UIColor(red: 111/255, green: 66/255, blue: 193/255, alpha: 0.94)
+    }
+    static let cardBackground = UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 27/255, green: 31/255, blue: 48/255, alpha: 1.0)
             : UIColor.white
@@ -1006,6 +1021,11 @@ private enum OldVPNTheme {
         trait.userInterfaceStyle == .dark
             ? UIColor(white: 1.0, alpha: 0.11)
             : UIColor(red: 220/255, green: 226/255, blue: 236/255, alpha: 1.0)
+    }
+    static let cardShadow = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor.black.withAlphaComponent(0.34)
+            : UIColor(red: 0/255, green: 123/255, blue: 255/255, alpha: 0.10)
     }
     static let textPrimary = UIColor { trait in
         trait.userInterfaceStyle == .dark
@@ -1022,6 +1042,26 @@ private enum OldVPNTheme {
             ? UIColor(red: 64/255, green: 156/255, blue: 255/255, alpha: 1.0)
             : UIColor(red: 0/255, green: 122/255, blue: 255/255, alpha: 1.0)
     }
+    static let purple = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 162/255, green: 120/255, blue: 248/255, alpha: 1.0)
+            : UIColor(red: 111/255, green: 66/255, blue: 193/255, alpha: 1.0)
+    }
+    static let green = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 56/255, green: 212/255, blue: 96/255, alpha: 1.0)
+            : UIColor(red: 36/255, green: 162/255, blue: 68/255, alpha: 1.0)
+    }
+    static let greenDark = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 28/255, green: 168/255, blue: 92/255, alpha: 1.0)
+            : UIColor(red: 22/255, green: 138/255, blue: 72/255, alpha: 1.0)
+    }
+    static let orange = UIColor { trait in
+        trait.userInterfaceStyle == .dark
+            ? UIColor(red: 255/255, green: 154/255, blue: 56/255, alpha: 1.0)
+            : UIColor(red: 245/255, green: 122/255, blue: 16/255, alpha: 1.0)
+    }
     static let red = UIColor { trait in
         trait.userInterfaceStyle == .dark
             ? UIColor(red: 255/255, green: 88/255, blue: 104/255, alpha: 1.0)
@@ -1030,6 +1070,126 @@ private enum OldVPNTheme {
 
     static func cg(_ color: UIColor, for trait: UITraitCollection) -> CGColor {
         color.resolvedColor(with: trait).cgColor
+    }
+
+    static func roundedFont(size: CGFloat, weight: UIFont.Weight) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: weight)
+        if let desc = base.fontDescriptor.withDesign(.rounded) {
+            return UIFont(descriptor: desc, size: size)
+        }
+        return base
+    }
+}
+
+private final class OldVPNGradientButton: UIButton {
+    private let gradientLayer = CAGradientLayer()
+    private var startColor: UIColor = OldVPNTheme.blue
+    private var endColor: UIColor = OldVPNTheme.purple
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        setupGradient()
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setupGradient()
+    }
+
+    private func setupGradient() {
+        gradientLayer.startPoint = CGPoint(x: 0, y: 0.5)
+        gradientLayer.endPoint = CGPoint(x: 1, y: 0.5)
+        layer.insertSublayer(gradientLayer, at: 0)
+        layer.cornerCurve = .continuous
+        layer.shadowOpacity = 0.25
+        layer.shadowOffset = CGSize(width: 0, height: 5)
+        layer.shadowRadius = 10
+        updateGradientColors()
+    }
+
+    func setGradient(start: UIColor, end: UIColor, cornerRadius: CGFloat = 13) {
+        self.startColor = start
+        self.endColor = end
+        layer.cornerRadius = cornerRadius
+        gradientLayer.cornerRadius = cornerRadius
+        updateGradientColors()
+    }
+
+    private func updateGradientColors() {
+        gradientLayer.colors = [
+            OldVPNTheme.cg(startColor, for: traitCollection),
+            OldVPNTheme.cg(endColor, for: traitCollection)
+        ]
+        layer.shadowColor = OldVPNTheme.cg(startColor, for: traitCollection)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradientLayer.frame = bounds
+        gradientLayer.cornerRadius = layer.cornerRadius
+        if let imgView = imageView {
+            bringSubviewToFront(imgView)
+        }
+        if let lbl = titleLabel {
+            bringSubviewToFront(lbl)
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateGradientColors()
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.16) {
+                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
+                self.alpha = self.isHighlighted ? 0.9 : (self.isEnabled ? 1.0 : 0.55)
+            }
+        }
+    }
+}
+
+private final class OldVPNGradientBadgeView: UIView {
+    private let gradientLayer = CAGradientLayer()
+    private var startColor: UIColor = OldVPNTheme.blue
+    private var endColor: UIColor = OldVPNTheme.purple
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        gradientLayer.startPoint = CGPoint(x: 0, y: 0)
+        gradientLayer.endPoint = CGPoint(x: 1, y: 1)
+        layer.insertSublayer(gradientLayer, at: 0)
+        layer.cornerCurve = .continuous
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(start: UIColor, end: UIColor, cornerRadius: CGFloat) {
+        self.startColor = start
+        self.endColor = end
+        layer.cornerRadius = cornerRadius
+        gradientLayer.cornerRadius = cornerRadius
+        updateColors()
+    }
+
+    private func updateColors() {
+        gradientLayer.colors = [
+            OldVPNTheme.cg(startColor, for: traitCollection),
+            OldVPNTheme.cg(endColor, for: traitCollection)
+        ]
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradientLayer.frame = bounds
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateColors()
     }
 }
 
@@ -1042,7 +1202,9 @@ private struct OldVPNPreset: Sendable {
     let manifestURL: String
     let localFileName: String
     let subtitle: String
-    
+    let iconSystemName: String
+    let usePurpleAccent: Bool
+
     static let presets: [OldVPNPreset] = [
         OldVPNPreset(
             title: "LocalDevVPN",
@@ -1052,7 +1214,9 @@ private struct OldVPNPreset: Sendable {
             targetVersion: "1.3.0",
             manifestURL: "https://ipaa.pages.dev/localdevvpn.plist",
             localFileName: "LocalDevVPN.ipa",
-            subtitle: "Phiên bản 1.3.0 • ID 6755608044 • VerID 888592485"
+            subtitle: "ID 6755608044 • VerID 888592485",
+            iconSystemName: "network",
+            usePurpleAccent: false
         ),
         OldVPNPreset(
             title: "Egern",
@@ -1062,7 +1226,9 @@ private struct OldVPNPreset: Sendable {
             targetVersion: "2.21.0",
             manifestURL: "https://ipaa.pages.dev/egern.plist",
             localFileName: "Egern.ipa",
-            subtitle: "Phiên bản 2.21.0 • ID 1616105820 • VerID 894447625"
+            subtitle: "ID 1616105820 • VerID 894447625",
+            iconSystemName: "bolt.shield.fill",
+            usePurpleAccent: true
         )
     ]
 }
@@ -1083,20 +1249,141 @@ private struct OldVPNDownloadAsset: Codable, Sendable {
     let metadataPlistBase64: String
 }
 
+private struct OldVPNCachedMeta: Codable, Sendable {
+    let email: String
+    let sinfCount: Int
+    let hasMetadata: Bool
+    let savedAt: Date
+}
+
 private enum OldVPNStorage {
     private static let accountKey = "oldvpn_apple_account_v2"
-    
+    private static let lastEmailKey = "oldvpn_last_apple_email_v1"
+    private static let webSnapshotKey = "oldvpn_web_storage_snapshot_v1"
+    private static let cachedMetaKey = "oldvpn_cached_ipa_meta_v1"
+
     static func loadAccount() -> OldVPNAccount? {
         guard let data = UserDefaults.standard.data(forKey: accountKey) else { return nil }
         return try? JSONDecoder().decode(OldVPNAccount.self, from: data)
     }
-    
+
     static func saveAccount(_ account: OldVPNAccount?) {
         if let account, let data = try? JSONEncoder().encode(account) {
             UserDefaults.standard.set(data, forKey: accountKey)
+            UserDefaults.standard.set(account.email, forKey: lastEmailKey)
         } else {
             UserDefaults.standard.removeObject(forKey: accountKey)
         }
+    }
+
+    static func loadLastEmail() -> String {
+        UserDefaults.standard.string(forKey: lastEmailKey) ?? ""
+    }
+
+    static func saveWebStorageSnapshot(_ jsonString: String?) {
+        if let jsonString, !jsonString.isEmpty {
+            UserDefaults.standard.set(jsonString, forKey: webSnapshotKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: webSnapshotKey)
+        }
+    }
+
+    static func loadWebStorageSnapshot() -> String? {
+        UserDefaults.standard.string(forKey: webSnapshotKey)
+    }
+
+    // MARK: - Kho lưu tệp IPA đã tải (bền vững qua các lần mở lại app)
+
+    static var persistentCacheDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let dir = base.appendingPathComponent("OldVPNIPAs", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var mutableDir = dir
+            try? mutableDir.setResourceValues(values)
+        }
+        return dir
+    }
+
+    static func cachedIPAURL(for preset: OldVPNPreset) -> URL? {
+        let url = persistentCacheDirectory.appendingPathComponent(preset.localFileName)
+        guard FileManager.default.fileExists(atPath: url.path),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = (attrs[.size] as? NSNumber)?.int64Value,
+              size > 100_000 else {
+            return nil
+        }
+        return url
+    }
+
+    static func cachedFileSize(for preset: OldVPNPreset) -> Int64? {
+        guard let url = cachedIPAURL(for: preset),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = (attrs[.size] as? NSNumber)?.int64Value else {
+            return nil
+        }
+        return size
+    }
+
+    static func totalCachedBytes() -> Int64 {
+        var total: Int64 = 0
+        for preset in OldVPNPreset.presets {
+            if let sz = cachedFileSize(for: preset) {
+                total += sz
+            }
+        }
+        return total
+    }
+
+    static func savePatchedIPA(from tempURL: URL, for preset: OldVPNPreset, meta: OldVPNCachedMeta) throws -> URL {
+        let destURL = persistentCacheDirectory.appendingPathComponent(preset.localFileName)
+        if FileManager.default.fileExists(atPath: destURL.path) {
+            try FileManager.default.removeItem(at: destURL)
+        }
+        try FileManager.default.moveItem(at: tempURL, to: destURL)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var mutableDest = destURL
+        try? mutableDest.setResourceValues(values)
+        saveCachedMeta(meta, for: preset)
+        return destURL
+    }
+
+    static func deleteCachedIPA(for preset: OldVPNPreset) {
+        let destURL = persistentCacheDirectory.appendingPathComponent(preset.localFileName)
+        try? FileManager.default.removeItem(at: destURL)
+        saveCachedMeta(nil, for: preset)
+    }
+
+    static func loadAllCachedMeta() -> [String: OldVPNCachedMeta] {
+        guard let data = UserDefaults.standard.data(forKey: cachedMetaKey),
+              let dict = try? JSONDecoder().decode([String: OldVPNCachedMeta].self, from: data) else {
+            return [:]
+        }
+        return dict
+    }
+
+    static func loadCachedMeta(for preset: OldVPNPreset) -> OldVPNCachedMeta? {
+        loadAllCachedMeta()[preset.localFileName]
+    }
+
+    static func saveCachedMeta(_ meta: OldVPNCachedMeta?, for preset: OldVPNPreset) {
+        var all = loadAllCachedMeta()
+        if let meta {
+            all[preset.localFileName] = meta
+        } else {
+            all.removeValue(forKey: preset.localFileName)
+        }
+        if let data = try? JSONEncoder().encode(all) {
+            UserDefaults.standard.set(data, forKey: cachedMetaKey)
+        }
+    }
+
+    static func formatMB(_ bytes: Int64) -> String {
+        String(format: "%.1f MB", Double(bytes) / 1_048_576.0)
     }
 }
 
@@ -1811,58 +2098,175 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
     private var engineReadyWaiters: [CheckedContinuation<Void, Error>] = []
     private var isBusy = false
     private var needs2FA = false
-    
+
+    private let bgGradientLayer = CAGradientLayer()
+    private let heroGradientLayer = CAGradientLayer()
+    private let heroBannerView = UIView()
+
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
-    
+
+    // Section wrappers
+    private let loginSectionStack = UIStackView()
+    private let accountSectionStack = UIStackView()
+    private let appsSectionStack = UIStackView()
+    private let appsCardsStack = UIStackView()
+    private let progressSectionStack = UIStackView()
+    private let storageFooterLabel = UILabel()
+
     // Login UI
     private let loginCard = UIView()
     private let emailField = UITextField()
     private let passwordField = UITextField()
     private let codeField = UITextField()
-    private let loginButton = UIButton(type: .system)
+    private let loginButton = OldVPNGradientButton(type: .system)
     private let resetLoginButton = UIButton(type: .system)
     private let loginStatusLabel = UILabel()
-    
-    // Logged-in UI
-    private let appsContainer = UIStackView()
+
+    // Logged-in Account UI
+    private let accountCard = UIView()
     private let accountEmailLabel = UILabel()
+
+    // Progress UI
     private let progressCard = UIView()
+    private let progressTitleLabel = UILabel()
     private let progressStatusLabel = UILabel()
     private let progressBar = UIProgressView(progressViewStyle: .default)
-    private var installButtons: [UIButton] = []
-    
+    private let progressSpinner = UIActivityIndicatorView(style: .medium)
+
+    // Tracking styled elements for Dark/Light trait updates
+    private var styledCards: [UIView] = []
+    private var styledFields: [UITextField] = []
+    private var actionButtons: [UIButton] = []
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Tải VPN Cũ"
-        view.backgroundColor = OldVPNTheme.light
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(closeTapped))
-        
+        configureNavigationBar()
+        setupBackgroundGradient()
         setupHiddenWebEngine()
         setupUI()
-        refreshModeUI()
-        
+        refreshAllUI()
+
         let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
     }
-    
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isEngineReady, OldVPNStorage.loadAccount() != nil {
+            Task { @MainActor in
+                await self.captureWebStorageSnapshot()
+            }
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        bgGradientLayer.frame = view.bounds
+        heroGradientLayer.frame = heroBannerView.bounds
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateDynamicColors()
+    }
+
+    private func configureNavigationBar() {
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(closeTapped))
+        if let navBar = navigationController?.navigationBar {
+            let appearance = UINavigationBarAppearance()
+            appearance.configureWithTransparentBackground()
+            appearance.titleTextAttributes = [
+                .foregroundColor: OldVPNTheme.textPrimary,
+                .font: OldVPNTheme.roundedFont(size: 17, weight: .bold)
+            ]
+            navBar.standardAppearance = appearance
+            navBar.scrollEdgeAppearance = appearance
+            navBar.tintColor = OldVPNTheme.blue
+        }
+    }
+
+    private func setupBackgroundGradient() {
+        bgGradientLayer.startPoint = CGPoint(x: 0, y: 0)
+        bgGradientLayer.endPoint = CGPoint(x: 1, y: 1)
+        view.layer.insertSublayer(bgGradientLayer, at: 0)
+        updateBackgroundColors()
+    }
+
+    private func updateBackgroundColors() {
+        bgGradientLayer.colors = [
+            OldVPNTheme.cg(OldVPNTheme.bgGradientStart, for: traitCollection),
+            OldVPNTheme.cg(OldVPNTheme.bgGradientEnd, for: traitCollection)
+        ]
+        heroGradientLayer.colors = [
+            OldVPNTheme.cg(OldVPNTheme.heroStart, for: traitCollection),
+            OldVPNTheme.cg(OldVPNTheme.heroEnd, for: traitCollection)
+        ]
+        heroBannerView.layer.shadowColor = OldVPNTheme.cg(OldVPNTheme.blue, for: traitCollection)
+    }
+
+    private func updateDynamicColors() {
+        updateBackgroundColors()
+        for card in styledCards {
+            card.layer.borderColor = OldVPNTheme.cg(OldVPNTheme.border, for: traitCollection)
+            card.layer.shadowColor = OldVPNTheme.cg(OldVPNTheme.cardShadow, for: traitCollection)
+        }
+        for field in styledFields {
+            field.layer.borderColor = OldVPNTheme.cg(OldVPNTheme.border, for: traitCollection)
+        }
+    }
+
     @objc private func closeTapped() {
         dismiss(animated: true)
     }
-    
+
     @objc private func dismissKeyboard() {
         view.endEditing(true)
     }
-    
+
+    private func buildStorageRestoreJS() -> String? {
+        guard OldVPNStorage.loadAccount() != nil,
+              let snapshot = OldVPNStorage.loadWebStorageSnapshot(),
+              let data = snapshot.data(using: .utf8) else {
+            return nil
+        }
+        let b64 = data.base64EncodedString()
+        return """
+        (() => {
+          try {
+            const bin = atob("\(b64)");
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const snap = JSON.parse(new TextDecoder("utf-8").decode(bytes));
+            if (snap && snap.local && typeof snap.local === "object") {
+              for (const [k, v] of Object.entries(snap.local)) {
+                if (typeof v === "string") localStorage.setItem(k, v);
+              }
+            }
+            if (snap && snap.session && typeof snap.session === "object") {
+              for (const [k, v] of Object.entries(snap.session)) {
+                if (typeof v === "string") sessionStorage.setItem(k, v);
+              }
+            }
+          } catch (_) {}
+        })();
+        """
+    }
+
     private func setupHiddenWebEngine() {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         let userContent = WKUserContentController()
+        if let restoreJS = buildStorageRestoreJS() {
+            let restoreScript = WKUserScript(source: restoreJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            userContent.addUserScript(restoreScript)
+        }
         let hookScript = WKUserScript(source: Self.earlyHookJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         userContent.addUserScript(hookScript)
         config.userContentController = userContent
-        
+
         let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
         wv.alpha = 0.001
         wv.isUserInteractionEnabled = false
@@ -1871,7 +2275,15 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
         self.webView = wv
         wv.load(URLRequest(url: webEngineURL))
     }
-    
+
+    private func captureWebStorageSnapshot() async {
+        guard isEngineReady else { return }
+        if let raw = try? await webView.evaluateJavaScript("window.__vpnBridge ? window.__vpnBridge.exportStorage() : ''") as? String,
+           !raw.isEmpty {
+            OldVPNStorage.saveWebStorageSnapshot(raw)
+        }
+    }
+
     private func formatError(_ error: Error) -> String {
         let nsErr = error as NSError
         if let jsMsg = nsErr.userInfo["WKJavaScriptExceptionMessage"] as? String, !jsMsg.isEmpty {
@@ -1879,7 +2291,7 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
         }
         return error.localizedDescription
     }
-    
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor in
             do {
@@ -1895,21 +2307,21 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
             }
         }
     }
-    
+
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         failEngineWaiters(error)
     }
-    
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         failEngineWaiters(error)
     }
-    
+
     private func failEngineWaiters(_ error: Error) {
         let waiters = engineReadyWaiters
         engineReadyWaiters.removeAll()
         for w in waiters { w.resume(throwing: error) }
     }
-    
+
     private func ensureEngineReady() async throws {
         if isEngineReady { return }
         if !webView.isLoading {
@@ -1919,236 +2331,615 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
             engineReadyWaiters.append(cont)
         }
     }
-    
+
+    // MARK: - Xây dựng giao diện đồng bộ MyAppsViewController
+
     private func setupUI() {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         scrollView.keyboardDismissMode = .interactive
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.alwaysBounceVertical = true
         view.addSubview(scrollView)
-        
+
         contentStack.translatesAutoresizingMaskIntoConstraints = false
         contentStack.axis = .vertical
-        contentStack.spacing = 14
+        contentStack.spacing = 18
         scrollView.addSubview(contentStack)
-        
+
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            
-            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 16),
+
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 10),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 16),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -16),
-            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -24)
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -32)
         ])
-        
-        buildLoginCard()
-        buildAppsContainer()
-        
-        contentStack.addArrangedSubview(loginCard)
-        contentStack.addArrangedSubview(appsContainer)
+
+        buildHeroBanner()
+        buildAccountSection()
+        buildLoginSection()
+        buildProgressSection()
+        buildAppsSection()
+        buildStorageFooter()
+
+        contentStack.addArrangedSubview(heroBannerView)
+        contentStack.addArrangedSubview(accountSectionStack)
+        contentStack.addArrangedSubview(progressSectionStack)
+        contentStack.addArrangedSubview(appsSectionStack)
+        contentStack.addArrangedSubview(loginSectionStack)
+        contentStack.addArrangedSubview(storageFooterLabel)
     }
-    
-    private func styleCard(_ v: UIView) {
-        v.backgroundColor = OldVPNTheme.white
-        v.layer.cornerRadius = 16
+
+    private func styleCard(_ v: UIView, track: Bool = true) {
+        v.backgroundColor = OldVPNTheme.cardBackground
+        v.layer.cornerRadius = 18
         v.layer.cornerCurve = .continuous
-        v.layer.borderWidth = 1.0
+        v.layer.borderWidth = 1.1
         v.layer.borderColor = OldVPNTheme.cg(OldVPNTheme.border, for: traitCollection)
+        v.layer.shadowColor = OldVPNTheme.cg(OldVPNTheme.cardShadow, for: traitCollection)
+        v.layer.shadowOpacity = 1.0
+        v.layer.shadowRadius = 14
+        v.layer.shadowOffset = CGSize(width: 0, height: 6)
+        if track {
+            styledCards.append(v)
+        }
     }
-    
-    private func styleTextField(_ tf: UITextField, placeholder: String, secure: Bool = false) {
+
+    private func makeSectionHeader(title: String, icon: String) -> UIView {
+        let wrapper = UIStackView()
+        wrapper.axis = .vertical
+        wrapper.alignment = .leading
+        wrapper.spacing = 4
+
+        let iconBox = UIView()
+        iconBox.backgroundColor = OldVPNTheme.blue.withAlphaComponent(0.14)
+        iconBox.layer.cornerRadius = 6.5
+        iconBox.layer.cornerCurve = .continuous
+        iconBox.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            iconBox.widthAnchor.constraint(equalToConstant: 22),
+            iconBox.heightAnchor.constraint(equalToConstant: 22)
+        ])
+
+        let imgView = UIImageView(image: UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: .heavy)))
+        imgView.tintColor = OldVPNTheme.blue
+        imgView.translatesAutoresizingMaskIntoConstraints = false
+        iconBox.addSubview(imgView)
+        NSLayoutConstraint.activate([
+            imgView.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
+            imgView.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor)
+        ])
+
+        let label = UILabel()
+        label.text = title
+        label.font = OldVPNTheme.roundedFont(size: 13.5, weight: .heavy)
+        label.textColor = OldVPNTheme.blue
+
+        let titleRow = UIStackView(arrangedSubviews: [iconBox, label])
+        titleRow.axis = .horizontal
+        titleRow.alignment = .center
+        titleRow.spacing = 7
+
+        let underline = OldVPNGradientBadgeView()
+        underline.configure(start: OldVPNTheme.blue, end: OldVPNTheme.purple, cornerRadius: 1.75)
+        underline.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            underline.widthAnchor.constraint(equalToConstant: 38),
+            underline.heightAnchor.constraint(equalToConstant: 3.5)
+        ])
+
+        wrapper.addArrangedSubview(titleRow)
+        wrapper.addArrangedSubview(underline)
+        wrapper.isLayoutMarginsRelativeArrangement = true
+        wrapper.layoutMargins = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 0)
+        return wrapper
+    }
+
+    private func styleTextField(_ tf: UITextField, placeholder: String, icon: String, secure: Bool = false) {
         tf.placeholder = placeholder
         tf.isSecureTextEntry = secure
-        tf.font = UIFont.systemFont(ofSize: 16)
+        tf.font = UIFont.systemFont(ofSize: 15.5, weight: .medium)
         tf.textColor = OldVPNTheme.textPrimary
         tf.backgroundColor = OldVPNTheme.fieldBackground
-        tf.layer.cornerRadius = 11
-        tf.layer.borderWidth = 1.0
+        tf.layer.cornerRadius = 13
+        tf.layer.cornerCurve = .continuous
+        tf.layer.borderWidth = 1.1
         tf.layer.borderColor = OldVPNTheme.cg(OldVPNTheme.border, for: traitCollection)
-        tf.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
-        tf.leftViewMode = .always
         tf.autocorrectionType = .no
         tf.autocapitalizationType = .none
+        tf.clearButtonMode = .whileEditing
         tf.delegate = self
-        tf.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        tf.heightAnchor.constraint(equalToConstant: 46).isActive = true
+
+        let leftContainer = UIView(frame: CGRect(x: 0, y: 0, width: 38, height: 46))
+        let iconView = UIImageView(image: UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)))
+        iconView.tintColor = OldVPNTheme.blue
+        iconView.contentMode = .scaleAspectFit
+        iconView.frame = CGRect(x: 12, y: 14, width: 18, height: 18)
+        leftContainer.addSubview(iconView)
+        tf.leftView = leftContainer
+        tf.leftViewMode = .always
+
+        styledFields.append(tf)
     }
-    
-    private func buildLoginCard() {
-        styleCard(loginCard)
-        
+
+    private func buildHeroBanner() {
+        heroBannerView.layer.cornerRadius = 18
+        heroBannerView.layer.cornerCurve = .continuous
+        heroBannerView.layer.borderWidth = 1.2
+        heroBannerView.layer.borderColor = UIColor.white.withAlphaComponent(0.32).cgColor
+        heroBannerView.layer.shadowColor = OldVPNTheme.cg(OldVPNTheme.blue, for: traitCollection)
+        heroBannerView.layer.shadowOpacity = 0.26
+        heroBannerView.layer.shadowRadius = 14
+        heroBannerView.layer.shadowOffset = CGSize(width: 0, height: 7)
+
+        let clipContainer = UIView()
+        clipContainer.translatesAutoresizingMaskIntoConstraints = false
+        clipContainer.layer.cornerRadius = 18
+        clipContainer.layer.cornerCurve = .continuous
+        clipContainer.clipsToBounds = true
+        heroBannerView.addSubview(clipContainer)
+
+        NSLayoutConstraint.activate([
+            clipContainer.topAnchor.constraint(equalTo: heroBannerView.topAnchor),
+            clipContainer.leadingAnchor.constraint(equalTo: heroBannerView.leadingAnchor),
+            clipContainer.trailingAnchor.constraint(equalTo: heroBannerView.trailingAnchor),
+            clipContainer.bottomAnchor.constraint(equalTo: heroBannerView.bottomAnchor)
+        ])
+
+        heroGradientLayer.startPoint = CGPoint(x: 0, y: 0)
+        heroGradientLayer.endPoint = CGPoint(x: 1, y: 1)
+        heroGradientLayer.cornerRadius = 18
+        clipContainer.layer.insertSublayer(heroGradientLayer, at: 0)
+
+        let decorCircle = UIView()
+        decorCircle.translatesAutoresizingMaskIntoConstraints = false
+        decorCircle.backgroundColor = UIColor.white.withAlphaComponent(0.12)
+        decorCircle.layer.cornerRadius = 55
+        clipContainer.addSubview(decorCircle)
+        NSLayoutConstraint.activate([
+            decorCircle.widthAnchor.constraint(equalToConstant: 110),
+            decorCircle.heightAnchor.constraint(equalToConstant: 110),
+            decorCircle.topAnchor.constraint(equalTo: clipContainer.topAnchor, constant: -42),
+            decorCircle.trailingAnchor.constraint(equalTo: clipContainer.trailingAnchor, constant: 30)
+        ])
+
+        let iconCircle = UIView()
+        iconCircle.backgroundColor = UIColor.white.withAlphaComponent(0.22)
+        iconCircle.layer.cornerRadius = 16
+        iconCircle.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            iconCircle.widthAnchor.constraint(equalToConstant: 32),
+            iconCircle.heightAnchor.constraint(equalToConstant: 32)
+        ])
+        let shieldImg = UIImageView(image: UIImage(systemName: "checkmark.shield.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)))
+        shieldImg.tintColor = .white
+        shieldImg.translatesAutoresizingMaskIntoConstraints = false
+        iconCircle.addSubview(shieldImg)
+        NSLayoutConstraint.activate([
+            shieldImg.centerXAnchor.constraint(equalTo: iconCircle.centerXAnchor),
+            shieldImg.centerYAnchor.constraint(equalTo: iconCircle.centerYAnchor)
+        ])
+
         let titleLbl = UILabel()
-        titleLbl.text = "Đăng nhập Apple ID"
-        titleLbl.font = UIFont.systemFont(ofSize: 18, weight: .bold)
-        titleLbl.textColor = OldVPNTheme.textPrimary
-        
+        titleLbl.text = "Kho VPN Phiên Bản Cũ"
+        titleLbl.font = OldVPNTheme.roundedFont(size: 20, weight: .heavy)
+        titleLbl.textColor = .white
+
+        let titleRow = UIStackView(arrangedSubviews: [iconCircle, titleLbl])
+        titleRow.axis = .horizontal
+        titleRow.alignment = .center
+        titleRow.spacing = 9
+
+        let subLbl = UILabel()
+        subLbl.text = "Tải chính chủ App Store • Tự động lưu sẵn tệp IPA để cài lại 1 chạm"
+        subLbl.font = UIFont.systemFont(ofSize: 12.8, weight: .semibold)
+        subLbl.textColor = UIColor.white.withAlphaComponent(0.95)
+        subLbl.textAlignment = .center
+        subLbl.numberOfLines = 0
+
+        let stack = UIStackView(arrangedSubviews: [titleRow, subLbl])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 7
+        clipContainer.addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: clipContainer.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: clipContainer.leadingAnchor, constant: 18),
+            stack.trailingAnchor.constraint(equalTo: clipContainer.trailingAnchor, constant: -18),
+            stack.bottomAnchor.constraint(equalTo: clipContainer.bottomAnchor, constant: -16)
+        ])
+    }
+
+    private func buildAccountSection() {
+        accountSectionStack.axis = .vertical
+        accountSectionStack.spacing = 8
+        accountSectionStack.addArrangedSubview(makeSectionHeader(title: "TÀI KHOẢN APPLE ID", icon: "person.crop.circle.badge.checkmark"))
+
+        styleCard(accountCard)
+
+        let avatarBadge = OldVPNGradientBadgeView()
+        avatarBadge.configure(start: OldVPNTheme.blue, end: OldVPNTheme.purple, cornerRadius: 12)
+        avatarBadge.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            avatarBadge.widthAnchor.constraint(equalToConstant: 40),
+            avatarBadge.heightAnchor.constraint(equalToConstant: 40)
+        ])
+        let appleIcon = UIImageView(image: UIImage(systemName: "applelogo", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .bold)))
+        appleIcon.tintColor = .white
+        appleIcon.translatesAutoresizingMaskIntoConstraints = false
+        avatarBadge.addSubview(appleIcon)
+        NSLayoutConstraint.activate([
+            appleIcon.centerXAnchor.constraint(equalTo: avatarBadge.centerXAnchor),
+            appleIcon.centerYAnchor.constraint(equalTo: avatarBadge.centerYAnchor)
+        ])
+
+        accountEmailLabel.font = UIFont.systemFont(ofSize: 14.5, weight: .bold)
+        accountEmailLabel.textColor = OldVPNTheme.textPrimary
+        accountEmailLabel.lineBreakMode = .byTruncatingMiddle
+
+        let savedBadge = UILabel()
+        savedBadge.text = "● Đã lưu phiên đăng nhập"
+        savedBadge.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+        savedBadge.textColor = OldVPNTheme.green
+
+        let infoStack = UIStackView(arrangedSubviews: [accountEmailLabel, savedBadge])
+        infoStack.axis = .vertical
+        infoStack.spacing = 2
+
+        let logoutBtn = UIButton(type: .system)
+        logoutBtn.setTitle("Đăng xuất", for: .normal)
+        logoutBtn.titleLabel?.font = UIFont.systemFont(ofSize: 12.5, weight: .bold)
+        logoutBtn.setTitleColor(OldVPNTheme.red, for: .normal)
+        logoutBtn.backgroundColor = OldVPNTheme.red.withAlphaComponent(0.12)
+        logoutBtn.layer.cornerRadius = 11
+        logoutBtn.layer.cornerCurve = .continuous
+        logoutBtn.contentEdgeInsets = UIEdgeInsets(top: 7, left: 12, bottom: 7, right: 12)
+        logoutBtn.setContentHuggingPriority(.required, for: .horizontal)
+        logoutBtn.addTarget(self, action: #selector(handleLogoutTapped), for: .touchUpInside)
+
+        let row = UIStackView(arrangedSubviews: [avatarBadge, infoStack, logoutBtn])
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 12
+        accountCard.addSubview(row)
+
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: accountCard.topAnchor, constant: 13),
+            row.leadingAnchor.constraint(equalTo: accountCard.leadingAnchor, constant: 14),
+            row.trailingAnchor.constraint(equalTo: accountCard.trailingAnchor, constant: -14),
+            row.bottomAnchor.constraint(equalTo: accountCard.bottomAnchor, constant: -13)
+        ])
+
+        accountSectionStack.addArrangedSubview(accountCard)
+    }
+
+    private func buildLoginSection() {
+        loginSectionStack.axis = .vertical
+        loginSectionStack.spacing = 8
+        loginSectionStack.addArrangedSubview(makeSectionHeader(title: "ĐĂNG NHẬP APPLE ID", icon: "key.fill"))
+
+        styleCard(loginCard)
+
         let descLbl = UILabel()
-        descLbl.text = "Đăng nhập để tải bản cũ LocalDevVPN (1.3.0) và Egern (2.21.0) chính chủ App Store."
-        descLbl.font = UIFont.systemFont(ofSize: 13)
+        descLbl.text = "Chỉ cần đăng nhập 1 lần để tải LocalDevVPN (1.3.0) và Egern (2.21.0). Phiên đăng nhập và tệp IPA tải về sẽ được lưu lại trên máy."
+        descLbl.font = UIFont.systemFont(ofSize: 13, weight: .medium)
         descLbl.textColor = OldVPNTheme.textSecondary
         descLbl.numberOfLines = 0
-        
-        styleTextField(emailField, placeholder: "Email hoặc SĐT Apple ID")
+
+        styleTextField(emailField, placeholder: "Email hoặc SĐT Apple ID", icon: "envelope.fill")
         emailField.keyboardType = .emailAddress
         emailField.returnKeyType = .next
-        
-        styleTextField(passwordField, placeholder: "Mật khẩu Apple ID", secure: true)
+        let savedEmail = OldVPNStorage.loadLastEmail()
+        if !savedEmail.isEmpty {
+            emailField.text = savedEmail
+        }
+
+        styleTextField(passwordField, placeholder: "Mật khẩu Apple ID", icon: "lock.fill", secure: true)
         passwordField.returnKeyType = .done
-        
-        styleTextField(codeField, placeholder: "Mã xác minh 2FA (6 chữ số)")
+
+        styleTextField(codeField, placeholder: "Mã xác minh 2FA (6 chữ số)", icon: "number.circle.fill")
         codeField.keyboardType = .numberPad
         codeField.isHidden = true
-        
-        loginButton.setTitle("Đăng nhập", for: .normal)
-        loginButton.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+
+        loginButton.setTitle("  Đăng nhập Apple ID", for: .normal)
+        loginButton.setImage(UIImage(systemName: "applelogo", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)), for: .normal)
+        loginButton.tintColor = .white
+        loginButton.titleLabel?.font = UIFont.systemFont(ofSize: 15.5, weight: .bold)
         loginButton.setTitleColor(.white, for: .normal)
-        loginButton.backgroundColor = OldVPNTheme.blue
-        loginButton.layer.cornerRadius = 12
+        loginButton.setGradient(start: OldVPNTheme.blue, end: OldVPNTheme.purple, cornerRadius: 13)
         loginButton.heightAnchor.constraint(equalToConstant: 46).isActive = true
         loginButton.addTarget(self, action: #selector(handleLoginTapped), for: .touchUpInside)
-        
+
         resetLoginButton.setTitle("Nhập lại từ đầu", for: .normal)
-        resetLoginButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+        resetLoginButton.titleLabel?.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
         resetLoginButton.setTitleColor(OldVPNTheme.textSecondary, for: .normal)
         resetLoginButton.isHidden = true
         resetLoginButton.addTarget(self, action: #selector(handleReset2FATapped), for: .touchUpInside)
-        
-        loginStatusLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+
+        loginStatusLabel.font = UIFont.systemFont(ofSize: 12.8, weight: .medium)
         loginStatusLabel.textColor = OldVPNTheme.textSecondary
         loginStatusLabel.numberOfLines = 0
-        
-        let stack = UIStackView(arrangedSubviews: [titleLbl, descLbl, emailField, passwordField, codeField, loginButton, resetLoginButton, loginStatusLabel])
+        loginStatusLabel.isHidden = true
+
+        let stack = UIStackView(arrangedSubviews: [descLbl, emailField, passwordField, codeField, loginButton, resetLoginButton, loginStatusLabel])
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
         stack.spacing = 12
         loginCard.addSubview(stack)
-        
+
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: loginCard.topAnchor, constant: 16),
             stack.leadingAnchor.constraint(equalTo: loginCard.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: loginCard.trailingAnchor, constant: -16),
             stack.bottomAnchor.constraint(equalTo: loginCard.bottomAnchor, constant: -16)
         ])
+
+        loginSectionStack.addArrangedSubview(loginCard)
     }
-    
-    private func buildAppsContainer() {
-        appsContainer.axis = .vertical
-        appsContainer.spacing = 12
-        
-        let accountBar = UIView()
-        styleCard(accountBar)
-        
-        accountEmailLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
-        accountEmailLabel.textColor = OldVPNTheme.textPrimary
-        accountEmailLabel.lineBreakMode = .byTruncatingMiddle
-        
-        let logoutBtn = UIButton(type: .system)
-        logoutBtn.setTitle("Đăng xuất", for: .normal)
-        logoutBtn.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .bold)
-        logoutBtn.setTitleColor(OldVPNTheme.red, for: .normal)
-        logoutBtn.setContentHuggingPriority(.required, for: .horizontal)
-        logoutBtn.addTarget(self, action: #selector(handleLogoutTapped), for: .touchUpInside)
-        
-        let accRow = UIStackView(arrangedSubviews: [accountEmailLabel, logoutBtn])
-        accRow.translatesAutoresizingMaskIntoConstraints = false
-        accRow.axis = .horizontal
-        accRow.alignment = .center
-        accRow.spacing = 10
-        accountBar.addSubview(accRow)
-        
-        NSLayoutConstraint.activate([
-            accRow.topAnchor.constraint(equalTo: accountBar.topAnchor, constant: 12),
-            accRow.leadingAnchor.constraint(equalTo: accountBar.leadingAnchor, constant: 14),
-            accRow.trailingAnchor.constraint(equalTo: accountBar.trailingAnchor, constant: -14),
-            accRow.bottomAnchor.constraint(equalTo: accountBar.bottomAnchor, constant: -12)
-        ])
-        appsContainer.addArrangedSubview(accountBar)
-        
-        installButtons.removeAll()
-        for (idx, preset) in OldVPNPreset.presets.enumerated() {
-            let card = UIView()
-            styleCard(card)
-            
-            let nameLbl = UILabel()
-            nameLbl.text = preset.title
-            nameLbl.font = UIFont.systemFont(ofSize: 17, weight: .bold)
-            nameLbl.textColor = OldVPNTheme.textPrimary
-            
-            let subLbl = UILabel()
-            subLbl.text = preset.subtitle
-            subLbl.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
-            subLbl.textColor = OldVPNTheme.textSecondary
-            subLbl.numberOfLines = 2
-            
-            let textStack = UIStackView(arrangedSubviews: [nameLbl, subLbl])
-            textStack.axis = .vertical
-            textStack.spacing = 3
-            
-            let btn = UIButton(type: .system)
-            btn.tag = idx
-            btn.setTitle("Cài đặt", for: .normal)
-            btn.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .bold)
-            btn.setTitleColor(.white, for: .normal)
-            btn.backgroundColor = OldVPNTheme.blue
-            btn.layer.cornerRadius = 15
-            btn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
-            btn.setContentHuggingPriority(.required, for: .horizontal)
-            btn.addTarget(self, action: #selector(handleInstallPresetTapped(_:)), for: .touchUpInside)
-            installButtons.append(btn)
-            
-            let row = UIStackView(arrangedSubviews: [textStack, btn])
-            row.translatesAutoresizingMaskIntoConstraints = false
-            row.axis = .horizontal
-            row.alignment = .center
-            row.spacing = 12
-            card.addSubview(row)
-            
-            NSLayoutConstraint.activate([
-                row.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
-                row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-                row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
-                row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14)
-            ])
-            appsContainer.addArrangedSubview(card)
-        }
-        
+
+    private func buildProgressSection() {
+        progressSectionStack.axis = .vertical
+        progressSectionStack.spacing = 8
+        progressSectionStack.isHidden = true
+        progressSectionStack.addArrangedSubview(makeSectionHeader(title: "TIẾN TRÌNH TẢI & CÀI ĐẶT", icon: "arrow.down.circle.fill"))
+
         styleCard(progressCard)
-        progressCard.isHidden = true
-        
-        progressStatusLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+
+        progressSpinner.color = OldVPNTheme.blue
+        progressSpinner.hidesWhenStopped = true
+
+        progressTitleLabel.text = "Đang xử lý..."
+        progressTitleLabel.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+        progressTitleLabel.textColor = OldVPNTheme.blue
+
+        let topRow = UIStackView(arrangedSubviews: [progressSpinner, progressTitleLabel])
+        topRow.axis = .horizontal
+        topRow.alignment = .center
+        topRow.spacing = 8
+
+        progressStatusLabel.font = UIFont.systemFont(ofSize: 13.2, weight: .medium)
         progressStatusLabel.textColor = OldVPNTheme.textPrimary
         progressStatusLabel.numberOfLines = 0
-        
+
         progressBar.progressTintColor = OldVPNTheme.blue
+        progressBar.trackTintColor = OldVPNTheme.blue.withAlphaComponent(0.14)
+        progressBar.layer.cornerRadius = 3
+        progressBar.clipsToBounds = true
+        progressBar.heightAnchor.constraint(equalToConstant: 6).isActive = true
         progressBar.progress = 0
-        
-        let pStack = UIStackView(arrangedSubviews: [progressStatusLabel, progressBar])
+
+        let pStack = UIStackView(arrangedSubviews: [topRow, progressStatusLabel, progressBar])
         pStack.translatesAutoresizingMaskIntoConstraints = false
         pStack.axis = .vertical
-        pStack.spacing = 8
+        pStack.spacing = 9
         progressCard.addSubview(pStack)
-        
+
         NSLayoutConstraint.activate([
             pStack.topAnchor.constraint(equalTo: progressCard.topAnchor, constant: 14),
-            pStack.leadingAnchor.constraint(equalTo: progressCard.leadingAnchor, constant: 14),
-            pStack.trailingAnchor.constraint(equalTo: progressCard.trailingAnchor, constant: -14),
+            pStack.leadingAnchor.constraint(equalTo: progressCard.leadingAnchor, constant: 16),
+            pStack.trailingAnchor.constraint(equalTo: progressCard.trailingAnchor, constant: -16),
             pStack.bottomAnchor.constraint(equalTo: progressCard.bottomAnchor, constant: -14)
         ])
-        appsContainer.addArrangedSubview(progressCard)
+
+        progressSectionStack.addArrangedSubview(progressCard)
     }
-    
-    private func refreshModeUI() {
-        if let acc = OldVPNStorage.loadAccount() {
-            loginCard.isHidden = true
-            appsContainer.isHidden = false
-            accountEmailLabel.text = "Apple ID: \(acc.email)"
+
+    private func buildAppsSection() {
+        appsSectionStack.axis = .vertical
+        appsSectionStack.spacing = 10
+        appsSectionStack.addArrangedSubview(makeSectionHeader(title: "ỨNG DỤNG VPN HỖ TRỢ", icon: "square.stack.3d.up.fill"))
+
+        appsCardsStack.axis = .vertical
+        appsCardsStack.spacing = 13
+        appsSectionStack.addArrangedSubview(appsCardsStack)
+    }
+
+    private func buildStorageFooter() {
+        storageFooterLabel.font = UIFont.systemFont(ofSize: 12.2, weight: .semibold)
+        storageFooterLabel.textColor = OldVPNTheme.textSecondary
+        storageFooterLabel.numberOfLines = 0
+        storageFooterLabel.textAlignment = .center
+    }
+
+    private func rebuildPresetCards() {
+        for sub in appsCardsStack.arrangedSubviews {
+            appsCardsStack.removeArrangedSubview(sub)
+            sub.removeFromSuperview()
+        }
+        styledCards.removeAll { !($0 === accountCard || $0 === loginCard || $0 === progressCard) }
+        actionButtons.removeAll()
+
+        for (idx, preset) in OldVPNPreset.presets.enumerated() {
+            let isCached = OldVPNStorage.cachedIPAURL(for: preset) != nil
+            let cachedBytes = OldVPNStorage.cachedFileSize(for: preset)
+            let cachedMeta = OldVPNStorage.loadCachedMeta(for: preset)
+
+            let card = UIView()
+            styleCard(card)
+
+            // Icon badge
+            let iconBadge = OldVPNGradientBadgeView()
+            if preset.usePurpleAccent {
+                iconBadge.configure(start: OldVPNTheme.purple, end: OldVPNTheme.orange, cornerRadius: 14)
+            } else {
+                iconBadge.configure(start: OldVPNTheme.blue, end: OldVPNTheme.purple, cornerRadius: 14)
+            }
+            iconBadge.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                iconBadge.widthAnchor.constraint(equalToConstant: 48),
+                iconBadge.heightAnchor.constraint(equalToConstant: 48)
+            ])
+            let iconImg = UIImageView(image: UIImage(systemName: preset.iconSystemName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .bold)))
+            iconImg.tintColor = .white
+            iconImg.translatesAutoresizingMaskIntoConstraints = false
+            iconBadge.addSubview(iconImg)
+            NSLayoutConstraint.activate([
+                iconImg.centerXAnchor.constraint(equalTo: iconBadge.centerXAnchor),
+                iconImg.centerYAnchor.constraint(equalTo: iconBadge.centerYAnchor)
+            ])
+
+            // Title + Version Pill
+            let nameLbl = UILabel()
+            nameLbl.text = preset.title
+            nameLbl.font = OldVPNTheme.roundedFont(size: 17, weight: .heavy)
+            nameLbl.textColor = OldVPNTheme.textPrimary
+
+            let verPill = UILabel()
+            verPill.text = "  v\(preset.targetVersion)  "
+            verPill.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+            let accent = preset.usePurpleAccent ? OldVPNTheme.purple : OldVPNTheme.blue
+            verPill.textColor = accent
+            verPill.backgroundColor = accent.withAlphaComponent(0.13)
+            verPill.layer.cornerRadius = 9
+            verPill.clipsToBounds = true
+            verPill.heightAnchor.constraint(equalToConstant: 20).isActive = true
+
+            let titleRow = UIStackView(arrangedSubviews: [nameLbl, verPill, UIView()])
+            titleRow.axis = .horizontal
+            titleRow.alignment = .center
+            titleRow.spacing = 8
+
+            let subLbl = UILabel()
+            subLbl.text = preset.subtitle
+            subLbl.font = UIFont.systemFont(ofSize: 12, weight: .medium)
+            subLbl.textColor = OldVPNTheme.textSecondary
+
+            // Cache status label
+            let statusLbl = UILabel()
+            statusLbl.numberOfLines = 0
+            if isCached, let bytes = cachedBytes {
+                var detail = "✓ Đã lưu sẵn (\(OldVPNStorage.formatMB(bytes))) • Cài ngay 1 chạm"
+                if let meta = cachedMeta, !meta.email.isEmpty {
+                    detail += "\nApple ID: \(meta.email)"
+                }
+                statusLbl.text = detail
+                statusLbl.font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+                statusLbl.textColor = OldVPNTheme.green
+            } else {
+                statusLbl.text = "Chưa tải xuống • Nhấn nút bên dưới để tải & lưu sẵn"
+                statusLbl.font = UIFont.systemFont(ofSize: 12, weight: .medium)
+                statusLbl.textColor = OldVPNTheme.orange
+            }
+
+            let textStack = UIStackView(arrangedSubviews: [titleRow, subLbl, statusLbl])
+            textStack.axis = .vertical
+            textStack.spacing = 4
+
+            let headerRow = UIStackView(arrangedSubviews: [iconBadge, textStack])
+            headerRow.axis = .horizontal
+            headerRow.alignment = .top
+            headerRow.spacing = 12
+
+            // Divider
+            let divider = UIView()
+            divider.backgroundColor = OldVPNTheme.border
+            divider.heightAnchor.constraint(equalToConstant: 1).isActive = true
+
+            // Action Buttons Row
+            let actionsRow = UIStackView()
+            actionsRow.axis = .horizontal
+            actionsRow.alignment = .fill
+            actionsRow.spacing = 8
+
+            let primaryBtn = OldVPNGradientButton(type: .system)
+            primaryBtn.tag = idx
+            primaryBtn.tintColor = .white
+            primaryBtn.setTitleColor(.white, for: .normal)
+            primaryBtn.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+            primaryBtn.heightAnchor.constraint(equalToConstant: 40).isActive = true
+
+            if isCached {
+                primaryBtn.setTitle("  Cài đặt ngay", for: .normal)
+                primaryBtn.setImage(UIImage(systemName: "arrow.down.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)), for: .normal)
+                primaryBtn.setGradient(start: OldVPNTheme.green, end: OldVPNTheme.greenDark, cornerRadius: 12)
+                primaryBtn.addTarget(self, action: #selector(handleInstallCachedTapped(_:)), for: .touchUpInside)
+
+                let redownloadBtn = UIButton(type: .system)
+                redownloadBtn.tag = idx
+                redownloadBtn.setTitle(" Tải lại", for: .normal)
+                redownloadBtn.setImage(UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.5, weight: .bold)), for: .normal)
+                redownloadBtn.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+                redownloadBtn.tintColor = OldVPNTheme.blue
+                redownloadBtn.setTitleColor(OldVPNTheme.blue, for: .normal)
+                redownloadBtn.backgroundColor = OldVPNTheme.blue.withAlphaComponent(0.12)
+                redownloadBtn.layer.cornerRadius = 12
+                redownloadBtn.layer.cornerCurve = .continuous
+                redownloadBtn.contentEdgeInsets = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+                redownloadBtn.setContentHuggingPriority(.required, for: .horizontal)
+                redownloadBtn.addTarget(self, action: #selector(handleRedownloadPresetTapped(_:)), for: .touchUpInside)
+
+                let deleteBtn = UIButton(type: .system)
+                deleteBtn.tag = idx
+                deleteBtn.setImage(UIImage(systemName: "trash.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13.5, weight: .bold)), for: .normal)
+                deleteBtn.tintColor = OldVPNTheme.red
+                deleteBtn.backgroundColor = OldVPNTheme.red.withAlphaComponent(0.12)
+                deleteBtn.layer.cornerRadius = 12
+                deleteBtn.layer.cornerCurve = .continuous
+                deleteBtn.widthAnchor.constraint(equalToConstant: 40).isActive = true
+                deleteBtn.addTarget(self, action: #selector(handleDeleteCachedTapped(_:)), for: .touchUpInside)
+
+                actionsRow.addArrangedSubview(primaryBtn)
+                actionsRow.addArrangedSubview(redownloadBtn)
+                actionsRow.addArrangedSubview(deleteBtn)
+                actionButtons.append(contentsOf: [primaryBtn, redownloadBtn, deleteBtn])
+            } else {
+                primaryBtn.setTitle("  Tải & Cài đặt", for: .normal)
+                primaryBtn.setImage(UIImage(systemName: "icloud.and.arrow.down.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)), for: .normal)
+                primaryBtn.setGradient(start: OldVPNTheme.blue, end: OldVPNTheme.purple, cornerRadius: 12)
+                primaryBtn.addTarget(self, action: #selector(handleRedownloadPresetTapped(_:)), for: .touchUpInside)
+
+                actionsRow.addArrangedSubview(primaryBtn)
+                actionButtons.append(primaryBtn)
+            }
+
+            let cardStack = UIStackView(arrangedSubviews: [headerRow, divider, actionsRow])
+            cardStack.translatesAutoresizingMaskIntoConstraints = false
+            cardStack.axis = .vertical
+            cardStack.spacing = 12
+            card.addSubview(cardStack)
+
+            NSLayoutConstraint.activate([
+                cardStack.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+                cardStack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+                cardStack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+                cardStack.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14)
+            ])
+
+            appsCardsStack.addArrangedSubview(card)
+        }
+
+        setInstallBusy(isBusy)
+
+        let totalBytes = OldVPNStorage.totalCachedBytes()
+        if totalBytes > 0 {
+            storageFooterLabel.text = "Bộ nhớ IPA đã lưu: \(OldVPNStorage.formatMB(totalBytes)) • Các tệp đã tải sẽ được giữ lại lâu dài để bạn cài lại bất cứ lúc nào."
         } else {
-            loginCard.isHidden = false
-            appsContainer.isHidden = true
-            progressCard.isHidden = true
+            storageFooterLabel.text = "Mẹo: Tệp IPA sau khi tải & nhúng SINF sẽ được tự động lưu trên máy để lần sau cài lại trong 1 giây."
         }
     }
-    
+
+    private func refreshAllUI() {
+        if let acc = OldVPNStorage.loadAccount() {
+            loginSectionStack.isHidden = true
+            accountSectionStack.isHidden = false
+            accountEmailLabel.text = acc.email
+        } else {
+            loginSectionStack.isHidden = false
+            accountSectionStack.isHidden = true
+            if (emailField.text ?? "").isEmpty {
+                emailField.text = OldVPNStorage.loadLastEmail()
+            }
+        }
+        rebuildPresetCards()
+    }
+
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
         if textField === emailField {
             passwordField.becomeFirstResponder()
@@ -2158,56 +2949,60 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
         }
         return true
     }
-    
+
+    private func showLoginStatus(_ message: String, color: UIColor) {
+        loginStatusLabel.text = message
+        loginStatusLabel.textColor = color
+        loginStatusLabel.isHidden = message.isEmpty
+    }
+
     @objc private func handleReset2FATapped() {
         needs2FA = false
         codeField.text = ""
         codeField.isHidden = true
         resetLoginButton.isHidden = true
-        loginButton.setTitle("Đăng nhập", for: .normal)
-        loginStatusLabel.text = ""
+        loginButton.setTitle("  Đăng nhập Apple ID", for: .normal)
+        showLoginStatus("", color: OldVPNTheme.textSecondary)
     }
-    
+
     @objc private func handleLogoutTapped() {
         guard !isBusy else { return }
         OldVPNStorage.saveAccount(nil)
+        OldVPNStorage.saveWebStorageSnapshot(nil)
         handleReset2FATapped()
         passwordField.text = ""
-        refreshModeUI()
+        refreshAllUI()
         isEngineReady = false
         Task { @MainActor in
-            _ = try? await self.webView.evaluateJavaScript("try { localStorage.clear(); } catch(e) {}")
+            _ = try? await self.webView.evaluateJavaScript("window.__vpnBridge ? window.__vpnBridge.clearStorage() : (localStorage.clear(), sessionStorage.clear())")
             self.webView.load(URLRequest(url: self.webEngineURL))
         }
     }
-    
+
     @objc private func handleLoginTapped() {
         guard !isBusy else { return }
         dismissKeyboard()
         let email = (emailField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let password = passwordField.text ?? ""
         let code = (codeField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        
+
         guard !email.isEmpty, !password.isEmpty else {
-            loginStatusLabel.textColor = OldVPNTheme.red
-            loginStatusLabel.text = "Vui lòng nhập đầy đủ Apple ID và mật khẩu."
+            showLoginStatus("Vui lòng nhập đầy đủ Apple ID và mật khẩu.", color: OldVPNTheme.red)
             return
         }
         if needs2FA && code.count < 6 {
-            loginStatusLabel.textColor = OldVPNTheme.red
-            loginStatusLabel.text = "Vui lòng nhập đủ 6 chữ số mã xác minh 2FA."
+            showLoginStatus("Vui lòng nhập đủ 6 chữ số mã xác minh 2FA.", color: OldVPNTheme.red)
             return
         }
-        
-        isBusy = true
+
+        setInstallBusy(true)
         loginButton.isEnabled = false
         loginButton.alpha = 0.6
-        loginStatusLabel.textColor = OldVPNTheme.textSecondary
-        loginStatusLabel.text = "Đang kết nối SAP WASM & xác thực với Apple (lần đầu mất ~3-8 giây)..."
-        
+        showLoginStatus("Đang kết nối SAP WASM & xác thực với Apple (lần đầu mất ~3-8 giây)...", color: OldVPNTheme.textSecondary)
+
         Task { @MainActor in
             defer {
-                self.isBusy = false
+                self.setInstallBusy(false)
                 self.loginButton.isEnabled = true
                 self.loginButton.alpha = 1.0
             }
@@ -2232,63 +3027,154 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
                     let finalEmail = (obj["email"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? email
                     let storeFront = (obj["storeFront"] as? String) ?? "143441-1,29"
                     OldVPNStorage.saveAccount(OldVPNAccount(email: finalEmail, storeFront: storeFront))
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    await self.captureWebStorageSnapshot()
                     self.needs2FA = false
                     self.codeField.text = ""
                     self.codeField.isHidden = true
                     self.resetLoginButton.isHidden = true
-                    self.loginStatusLabel.text = ""
-                    self.refreshModeUI()
+                    self.showLoginStatus("", color: OldVPNTheme.textSecondary)
+                    self.refreshAllUI()
                 } else if (obj["needs2FA"] as? Bool) == true {
                     self.needs2FA = true
                     self.codeField.isHidden = false
                     self.resetLoginButton.isHidden = false
-                    self.loginButton.setTitle("Xác nhận mã 2FA", for: .normal)
-                    self.loginStatusLabel.textColor = OldVPNTheme.blue
-                    self.loginStatusLabel.text = (obj["message"] as? String) ?? "Nhập mã xác minh 2FA (6 số) hiện trên thiết bị Apple."
+                    self.loginButton.setTitle("  Xác nhận mã 2FA", for: .normal)
+                    self.showLoginStatus((obj["message"] as? String) ?? "Nhập mã xác minh 2FA (6 số) hiện trên thiết bị Apple.", color: OldVPNTheme.blue)
                     self.codeField.becomeFirstResponder()
                 } else {
-                    self.loginStatusLabel.textColor = OldVPNTheme.red
-                    self.loginStatusLabel.text = (obj["message"] as? String) ?? "Đăng nhập Apple ID thất bại."
+                    self.showLoginStatus((obj["message"] as? String) ?? "Đăng nhập Apple ID thất bại.", color: OldVPNTheme.red)
                 }
             } catch {
-                self.loginStatusLabel.textColor = OldVPNTheme.red
-                self.loginStatusLabel.text = "Lỗi: \(self.formatError(error))"
+                self.showLoginStatus("Lỗi: \(self.formatError(error))", color: OldVPNTheme.red)
             }
         }
     }
-    
-    @objc private func handleInstallPresetTapped(_ sender: UIButton) {
+
+    @objc private func handleInstallCachedTapped(_ sender: UIButton) {
         guard !isBusy, sender.tag < OldVPNPreset.presets.count else { return }
-        guard let account = OldVPNStorage.loadAccount() else {
-            refreshModeUI()
+        let preset = OldVPNPreset.presets[sender.tag]
+        guard let cachedURL = OldVPNStorage.cachedIPAURL(for: preset) else {
+            rebuildPresetCards()
             return
         }
-        let preset = OldVPNPreset.presets[sender.tag]
-        installPreset(preset, account: account)
+        triggerLocalInstall(for: preset, fileURL: cachedURL, sinfInfoText: "tệp IPA đã lưu sẵn")
     }
-    
+
+    @objc private func handleRedownloadPresetTapped(_ sender: UIButton) {
+        guard !isBusy, sender.tag < OldVPNPreset.presets.count else { return }
+        let preset = OldVPNPreset.presets[sender.tag]
+        guard let account = OldVPNStorage.loadAccount() else {
+            refreshAllUI()
+            showLoginStatus("Vui lòng đăng nhập Apple ID để tải \(preset.title) \(preset.targetVersion).", color: OldVPNTheme.blue)
+            let targetRect = loginSectionStack.convert(loginSectionStack.bounds, to: scrollView)
+            scrollView.scrollRectToVisible(targetRect, animated: true)
+            emailField.becomeFirstResponder()
+            return
+        }
+        downloadPatchAndInstallPreset(preset, account: account)
+    }
+
+    @objc private func handleDeleteCachedTapped(_ sender: UIButton) {
+        guard !isBusy, sender.tag < OldVPNPreset.presets.count else { return }
+        let preset = OldVPNPreset.presets[sender.tag]
+        let alert = UIAlertController(
+            title: "Xóa tệp đã lưu?",
+            message: "Xóa tệp \(preset.localFileName) (\(preset.targetVersion)) khỏi bộ nhớ máy để giải phóng dung lượng? Bạn có thể tải lại bất cứ lúc nào.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Xóa tệp", style: .destructive) { [weak self] _ in
+            OldVPNStorage.deleteCachedIPA(for: preset)
+            self?.rebuildPresetCards()
+        })
+        present(alert, animated: true)
+    }
+
     private func setInstallBusy(_ busy: Bool) {
         isBusy = busy
-        for b in installButtons {
+        for b in actionButtons {
             b.isEnabled = !busy
             b.alpha = busy ? 0.55 : 1.0
         }
     }
-    
-    private func updateProgress(_ text: String, fraction: Float? = nil, isError: Bool = false) {
-        progressCard.isHidden = false
+
+    private func updateProgress(title: String = "Đang xử lý...", text: String, fraction: Float? = nil, isSpinning: Bool = true, isError: Bool = false, isSuccess: Bool = false) {
+        progressSectionStack.isHidden = false
+        progressTitleLabel.text = title
+        if isError {
+            progressTitleLabel.textColor = OldVPNTheme.red
+            progressStatusLabel.textColor = OldVPNTheme.red
+        } else if isSuccess {
+            progressTitleLabel.textColor = OldVPNTheme.green
+            progressStatusLabel.textColor = OldVPNTheme.textPrimary
+        } else {
+            progressTitleLabel.textColor = OldVPNTheme.blue
+            progressStatusLabel.textColor = OldVPNTheme.textPrimary
+        }
         progressStatusLabel.text = text
-        progressStatusLabel.textColor = isError ? OldVPNTheme.red : OldVPNTheme.textPrimary
+        if isSpinning {
+            progressSpinner.startAnimating()
+        } else {
+            progressSpinner.stopAnimating()
+        }
         if let fraction {
             progressBar.isHidden = false
+            progressBar.progressTintColor = isSuccess ? OldVPNTheme.green : (isError ? OldVPNTheme.red : OldVPNTheme.blue)
             progressBar.setProgress(fraction, animated: true)
         }
     }
-    
-    private func installPreset(_ preset: OldVPNPreset, account: OldVPNAccount) {
+
+    private func triggerLocalInstall(for preset: OldVPNPreset, fileURL: URL, sinfInfoText: String) {
+        do {
+            updateProgress(
+                title: "Đang mở cài đặt iOS",
+                text: "Đang khởi chạy máy chủ cục bộ cổng 48291 cho \(preset.title) \(preset.targetVersion) (\(sinfInfoText))...",
+                fraction: 0.96,
+                isSpinning: true
+            )
+            LocalVPNIPAHTTPServer.shared.onDownloadCompleted = { [weak self] servedName in
+                if servedName.caseInsensitiveCompare(preset.localFileName) == .orderedSame {
+                    self?.updateProgress(
+                        title: "Cài đặt hoàn tất!",
+                        text: "iOS đã nhận xong \(preset.title) \(preset.targetVersion). Ra Màn hình chính để mở ứng dụng.",
+                        fraction: 1.0,
+                        isSpinning: false,
+                        isSuccess: true
+                    )
+                }
+            }
+            try LocalVPNIPAHTTPServer.shared.serve(fileURL: fileURL, as: preset.localFileName)
+
+            let itmsString = "itms-services://?action=download-manifest&url=\(preset.manifestURL)"
+            guard let itmsURL = URL(string: itmsString) else {
+                throw NSError(domain: "OldVPN", code: 21, userInfo: [NSLocalizedDescriptionKey: "Link itms-services không hợp lệ."])
+            }
+
+            updateProgress(
+                title: "Sẵn sàng cài đặt",
+                text: "Bấm \"Cài đặt\" trên hộp thoại iOS và giữ SideStore mở vài giây để hệ thống hoàn tất cài \(preset.title) \(preset.targetVersion).",
+                fraction: 1.0,
+                isSpinning: false,
+                isSuccess: true
+            )
+            UIApplication.shared.open(itmsURL, options: [:], completionHandler: nil)
+        } catch {
+            updateProgress(title: "Cài đặt thất bại", text: "Lỗi: \(formatError(error))", isSpinning: false, isError: true)
+        }
+    }
+
+    private func downloadPatchAndInstallPreset(_ preset: OldVPNPreset, account: OldVPNAccount) {
         setInstallBusy(true)
-        updateProgress("Đang xin liên kết tải & SINF từ Apple cho \(preset.title) \(preset.targetVersion)...", fraction: 0.12)
-        
+        updateProgress(
+            title: "Đang kết nối Apple Store",
+            text: "Đang xin liên kết tải & SINF từ Apple cho \(preset.title) \(preset.targetVersion)...",
+            fraction: 0.12,
+            isSpinning: true
+        )
+
+        let tempIPAURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)_\(preset.localFileName)")
+
         Task { @MainActor in
             defer { self.setInstallBusy(false) }
             do {
@@ -2298,56 +3184,84 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
                     adamId: preset.adamId,
                     externalVersionId: preset.externalVersionId
                 )
-                
+                await self.captureWebStorageSnapshot()
+
                 guard let cdnURL = URL(string: asset.downloadURL) else {
                     throw NSError(domain: "OldVPN", code: 20, userInfo: [NSLocalizedDescriptionKey: "Link tải từ Apple không hợp lệ."])
                 }
-                
-                let localIPAURL = FileManager.default.temporaryDirectory.appendingPathComponent(preset.localFileName)
-                self.updateProgress("Đang tải \(preset.title) \(preset.targetVersion) từ Apple CDN...", fraction: 0.20)
-                
-                let downloader = OldVPNIPADownloader(destinationURL: localIPAURL) { [weak self] frac, written, total in
+
+                self.updateProgress(
+                    title: "Đang tải \(preset.title) \(preset.targetVersion)",
+                    text: "Đang tải tệp IPA chính chủ từ Apple CDN...",
+                    fraction: 0.20,
+                    isSpinning: true
+                )
+
+                let downloader = OldVPNIPADownloader(destinationURL: tempIPAURL) { [weak self] frac, written, total in
                     let mbWritten = Double(written) / 1_048_576.0
                     let mbTotal = Double(total) / 1_048_576.0
                     let pct = Int(frac * 100)
                     let mapped = Float(0.20 + frac * 0.65)
                     Task { @MainActor [weak self] in
                         if total > 0 {
-                            self?.updateProgress(String(format: "Đang tải %@: %d%% (%.1f / %.1f MB)", preset.title, pct, mbWritten, mbTotal), fraction: mapped)
+                            self?.updateProgress(
+                                title: "Đang tải \(preset.title) (\(pct)%)",
+                                text: String(format: "Đã tải %.1f / %.1f MB từ Apple CDN...", mbWritten, mbTotal),
+                                fraction: mapped,
+                                isSpinning: true
+                            )
                         } else {
-                            self?.updateProgress(String(format: "Đang tải %@: %.1f MB...", preset.title, mbWritten), fraction: mapped)
+                            self?.updateProgress(
+                                title: "Đang tải \(preset.title)",
+                                text: String(format: "Đã tải %.1f MB...", mbWritten),
+                                fraction: mapped,
+                                isSpinning: true
+                            )
                         }
                     }
                 }
                 _ = try await downloader.download(from: cdnURL)
-                
-                self.updateProgress("Đang nhúng \(asset.sinfs.count) tệp SINF & iTunesMetadata.plist...", fraction: 0.90)
+
+                self.updateProgress(
+                    title: "Đang xử lý tệp IPA",
+                    text: "Đang nhúng \(asset.sinfs.count) tệp SINF & iTunesMetadata.plist...",
+                    fraction: 0.88,
+                    isSpinning: true
+                )
                 let metadataData = Data(base64Encoded: asset.metadataPlistBase64, options: .ignoreUnknownCharacters) ?? Data()
                 let patchResult = try await Task.detached(priority: .userInitiated) {
-                    try IPASinfPatcher.patchInPlace(ipaURL: localIPAURL, sinfs: asset.sinfs, metadataPlistData: metadataData)
+                    try IPASinfPatcher.patchInPlace(ipaURL: tempIPAURL, sinfs: asset.sinfs, metadataPlistData: metadataData)
                 }.value
-                
-                self.updateProgress("Đã nhúng \(patchResult.sinfPaths.count) SINF\(patchResult.hasMetadata ? " + Metadata" : ""). Đang khởi chạy máy chủ cổng 48291...", fraction: 0.96)
-                LocalVPNIPAHTTPServer.shared.onDownloadCompleted = { [weak self] servedName in
-                    if servedName.caseInsensitiveCompare(preset.localFileName) == .orderedSame {
-                        self?.updateProgress("iOS đã cài xong \(preset.title) \(preset.targetVersion) (đã nhúng \(patchResult.sinfPaths.count) SINF)! Ra Màn hình chính để mở.", fraction: 1.0)
-                    }
-                }
-                try LocalVPNIPAHTTPServer.shared.serve(fileURL: localIPAURL, as: preset.localFileName)
-                
-                let itmsString = "itms-services://?action=download-manifest&url=\(preset.manifestURL)"
-                guard let itmsURL = URL(string: itmsString) else {
-                    throw NSError(domain: "OldVPN", code: 21, userInfo: [NSLocalizedDescriptionKey: "Link itms-services không hợp lệ."])
-                }
-                
-                self.updateProgress("Đã nhúng \(patchResult.sinfPaths.count) SINF\(patchResult.hasMetadata ? " + Metadata" : ""). Bấm \"Cài đặt\" trên hộp thoại iOS và giữ ứng dụng mở vài giây.", fraction: 1.0)
-                UIApplication.shared.open(itmsURL, options: [:], completionHandler: nil)
+
+                self.updateProgress(
+                    title: "Đang lưu tệp vào bộ nhớ",
+                    text: "Đang lưu \(preset.localFileName) để lần sau cài lại ngay không cần tải...",
+                    fraction: 0.93,
+                    isSpinning: true
+                )
+                let savedMeta = OldVPNCachedMeta(
+                    email: account.email,
+                    sinfCount: patchResult.sinfPaths.count,
+                    hasMetadata: patchResult.hasMetadata,
+                    savedAt: Date()
+                )
+                let savedIPAURL = try OldVPNStorage.savePatchedIPA(from: tempIPAURL, for: preset, meta: savedMeta)
+                self.rebuildPresetCards()
+
+                let sinfDesc = "đã nhúng \(patchResult.sinfPaths.count) SINF\(patchResult.hasMetadata ? " + Metadata" : "") & đã lưu sẵn"
+                self.triggerLocalInstall(for: preset, fileURL: savedIPAURL, sinfInfoText: sinfDesc)
             } catch {
-                self.updateProgress("Lỗi: \(self.formatError(error))", isError: true)
+                try? FileManager.default.removeItem(at: tempIPAURL)
+                self.updateProgress(
+                    title: "Tải xuống thất bại",
+                    text: "Lỗi: \(self.formatError(error))",
+                    isSpinning: false,
+                    isError: true
+                )
             }
         }
     }
-    
+
     private func countryCode(from storeFront: String) -> String? {
         let prefix = storeFront.split(separator: "-").first.map(String.init) ?? ""
         let map: [String: String] = [
@@ -2356,7 +3270,7 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
         ]
         return map[prefix]
     }
-    
+
     private func requestDownloadAsset(account: OldVPNAccount, adamId: String, externalVersionId: String?) async throws -> OldVPNDownloadAsset {
         let preferredCountry = countryCode(from: account.storeFront) ?? "US"
         let raw = try await webView.callAsyncJavaScript(
@@ -2370,16 +3284,17 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
             in: nil,
             contentWorld: .page
         )
-        
+
         guard let jsonStr = raw as? String,
               let data = jsonStr.data(using: .utf8),
               let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw NSError(domain: "OldVPN", code: 40, userInfo: [NSLocalizedDescriptionKey: "Phản hồi tải từ Apple không hợp lệ."])
         }
-        
+
         if (obj["tokenExpired"] as? Bool) == true {
             OldVPNStorage.saveAccount(nil)
-            refreshModeUI()
+            OldVPNStorage.saveWebStorageSnapshot(nil)
+            refreshAllUI()
             throw NSError(domain: "OldVPN", code: 41, userInfo: [NSLocalizedDescriptionKey: "Phiên đăng nhập Apple đã hết hạn. Vui lòng đăng nhập lại."])
         }
         guard (obj["ok"] as? Bool) == true,
@@ -2387,7 +3302,7 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
             let msg = (obj["message"] as? String) ?? "Không lấy được link tải từ Apple."
             throw NSError(domain: "OldVPN", code: 42, userInfo: [NSLocalizedDescriptionKey: msg])
         }
-        
+
         let assetData = try JSONSerialization.data(withJSONObject: assetDict)
         return try JSONDecoder().decode(OldVPNDownloadAsset.self, from: assetData)
     }
@@ -2956,8 +3871,36 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
           }
         },
 
+        exportStorage() {
+          const local = {};
+          const session = {};
+          try {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (k !== null) local[k] = localStorage.getItem(k);
+            }
+          } catch (_) {}
+          try {
+            for (let i = 0; i < sessionStorage.length; i++) {
+              const k = sessionStorage.key(i);
+              if (k !== null) session[k] = sessionStorage.getItem(k);
+            }
+          } catch (_) {}
+          return JSON.stringify({ local, session });
+        },
+
+        clearStorage() {
+          try { localStorage.clear(); } catch (_) {}
+          try { sessionStorage.clear(); } catch (_) {}
+          return "ok";
+        },
+
         async download(adamId, extVerId, preferredCountry, email) {
           try {
+            const hydrateDeadline = Date.now() + 3500;
+            while (!isAccountOnline() && Date.now() < hydrateDeadline) {
+              await sleep(150);
+            }
             if (!isAccountOnline()) {
               return JSON.stringify({ ok: false, tokenExpired: true, message: "Phiên đăng nhập Apple đã hết hạn." });
             }
