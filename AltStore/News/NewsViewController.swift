@@ -2976,6 +2976,8 @@ struct SystemCheckDashboardView: SwiftUI.View {
     @Binding var activeTab: NewsSegmentTab
     let isOnline: Bool
     @StateObject private var vm = SystemCheckViewModel()
+    @ObservedObject private var egernExporter = EgernConfigQuickExporter.shared
+    @State private var isVpnShortcutsExpanded: Bool = false
     @State private var selectedVideoTab: ShortcutVideoGuideTab = .localDevVPN
     @Namespace private var videoTabNamespace
 
@@ -3034,6 +3036,21 @@ struct SystemCheckDashboardView: SwiftUI.View {
         pushGuidePage(EgernSetupGuidePageView())
     }
 
+    private func toggleVpnShortcutsExpanded() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+            isVpnShortcutsExpanded.toggle()
+        }
+    }
+
+    private func collapseVpnShortcuts() {
+        guard isVpnShortcutsExpanded else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+            isVpnShortcutsExpanded = false
+        }
+    }
+
     private var shortcutsSection: some SwiftUI.View {
         SkySectionCard(
             title: "CÁC PHÍM TẮT CẦN THIẾT",
@@ -3056,26 +3073,205 @@ struct SystemCheckDashboardView: SwiftUI.View {
                 urlString: "https://www.icloud.com/shortcuts/aab815d3745a441ba441a7cc917c8d71"
             )
 
-            ShortcutLinkRow(
-                title: "Làm mới 4g 6h Local…",
-                subtitle: "Tự động làm mới all app qua 4g lúc 6h sáng hằng ngày LocalDevVPN",
-                buttonTitle: "Nhận",
-                icon: "clock.arrow.2.circlepath",
-                color: CSSTheme.green,
-                urlString: "https://www.icloud.com/shortcuts/c0b92c57605747f9afb99e0d40aa9915"
-            )
-
-            ShortcutActionRow(
-                title: "Egern VPN",
-                subtitle: "Hướng dẫn cài đặt VPN Egern & Phím tắt thay thế LocalDevVPN (đã bị xoá khỏi App Store)",
-                buttonTitle: "Xem",
-                icon: "shield.lefthalf.filled.badge.checkmark",
-                color: CSSTheme.secondary,
-                action: {
-                    pushEgernGuidePage()
-                }
-            )
+            vpnShortcutsAccordionRow
         }
+    }
+
+    private var vpnShortcutsAccordionRow: some SwiftUI.View {
+        VStack(alignment: .leading, spacing: 0) {
+            SwiftUI.Button {
+                toggleVpnShortcutsExpanded()
+            } label: {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(CSSTheme.green.opacity(0.14))
+                            .frame(width: 44, height: 44)
+                        SwiftUI.Image(systemName: "shield.lefthalf.filled.badge.checkmark")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundColor(CSSTheme.green)
+                    }
+                    .padding(.trailing, 4)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        SwiftUI.Text("LocalDevVPN - Egern")
+                            .font(.system(size: 15.5, weight: .bold))
+                            .foregroundColor(CSSTheme.pureBlack)
+                            .multilineTextAlignment(.leading)
+
+                        SwiftUI.Text("Hướng dẫn tải 2 app VPN & phím tắt làm mới 4G")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(CSSTheme.subText)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    HStack(spacing: 4) {
+                        SwiftUI.Text("Xem")
+                            .font(.system(size: 13, weight: .heavy))
+                        SwiftUI.Image(systemName: "chevron.down")
+                            .font(.system(size: 10.5, weight: .black))
+                            .rotationEffect(.degrees(isVpnShortcutsExpanded ? 180 : 0))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7.5)
+                    .background(
+                        LinearGradient(
+                            colors: [CSSTheme.green, CSSTheme.green.opacity(0.84)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .foregroundColor(.white)
+                    .clipShape(Capsule())
+                    .shadow(color: CSSTheme.green.opacity(0.28), radius: 5, x: 0, y: 3)
+                }
+                .padding(12)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(CSSBounceButtonStyle())
+
+            if isVpnShortcutsExpanded {
+                VStack(alignment: .leading, spacing: 11) {
+                    Rectangle()
+                        .fill(CSSTheme.innerBorder)
+                        .frame(height: 1)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            SwiftUI.Image(systemName: "arrow.down.app.fill")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(CSSTheme.primary)
+
+                            SwiftUI.Text("Hướng dẫn tải 2 ứng dụng VPN")
+                                .font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                                .foregroundColor(CSSTheme.primary)
+
+                            Spacer(minLength: 4)
+
+                            HStack(spacing: 3) {
+                                SwiftUI.Text("Thu gọn")
+                                    .font(.system(size: 11, weight: .bold))
+                                SwiftUI.Image(systemName: "chevron.up")
+                                    .font(.system(size: 10, weight: .bold))
+                            }
+                            .foregroundColor(CSSTheme.subText)
+                        }
+
+                        SwiftUI.Text("• Chuyển qua tab **“Ứng dụng”** để tải trực tiếp **LocalDevVPN (1.3.0)** và **Egern (2.21.0)** từ App Store bằng Apple ID của bạn.")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(CSSTheme.pureBlack)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        SwiftUI.Text("• **LocalDevVPN**: Cài xong mở ứng dụng, bật VPN và nhận phím tắt bên dưới để dùng ngay.")
+                            .font(.system(size: 12.8, weight: .medium))
+                            .foregroundColor(CSSTheme.subText)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        SwiftUI.Text("• **Egern**: Sau khi cài xong cần tải tệp cấu hình **Egern.yaml** rồi nhập hồ sơ trong Egern (**+** → **Nhập hồ sơ** → chọn **Egern.yaml** → tab **Phân tích** → **Bắt đầu**).")
+                            .font(.system(size: 12.8, weight: .medium))
+                            .foregroundColor(CSSTheme.subText)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        HStack(spacing: 8) {
+                            SwiftUI.Button {
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                egernExporter.downloadAndSaveToFiles()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if egernExporter.isDownloadingYaml {
+                                        ProgressView()
+                                            .scaleEffect(0.75)
+                                            .tint(.white)
+                                    } else {
+                                        SwiftUI.Image(systemName: "arrow.down.doc.fill")
+                                            .font(.system(size: 12, weight: .bold))
+                                    }
+                                    SwiftUI.Text(egernExporter.isDownloadingYaml ? "Đang tải..." : "Tải Egern.yaml")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                }
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8.5)
+                                .background(CSSTheme.heroGradient)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(CSSBounceButtonStyle())
+                            .disabled(egernExporter.isDownloadingYaml)
+
+                            SwiftUI.Button {
+                                pushEgernGuidePage()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    SwiftUI.Image(systemName: "book.closed.fill")
+                                        .font(.system(size: 12, weight: .bold))
+                                    SwiftUI.Text("Chi tiết Egern")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                }
+                                .foregroundColor(CSSTheme.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8.5)
+                                .background(CSSTheme.secondary.opacity(0.12))
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .stroke(CSSTheme.secondary.opacity(0.26), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(CSSBounceButtonStyle())
+                        }
+                        .padding(.top, 2)
+                    }
+                    .padding(11)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(CSSTheme.cardBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(CSSTheme.border, lineWidth: 1)
+                    )
+
+                    ShortcutLinkRow(
+                        title: "Làm mới 4g 6h Local…",
+                        subtitle: "Tự động làm mới all app qua 4g lúc 6h sáng hằng ngày • LocalDevVPN",
+                        buttonTitle: "Nhận",
+                        icon: "clock.arrow.2.circlepath",
+                        color: CSSTheme.green,
+                        urlString: "https://www.icloud.com/shortcuts/c0b92c57605747f9afb99e0d40aa9915",
+                        backgroundColor: CSSTheme.cardBackground,
+                        borderColor: CSSTheme.border
+                    )
+
+                    ShortcutLinkRow(
+                        title: "Làm mới 4g 7h Egern",
+                        subtitle: "Tự động làm mới all app qua 4g lúc 7h sáng hằng ngày • Egern",
+                        buttonTitle: "Nhận",
+                        icon: "shield.lefthalf.filled.badge.checkmark",
+                        color: CSSTheme.secondary,
+                        urlString: "https://www.icloud.com/shortcuts/80a5baca6a6e461098eca97ba9bffcda",
+                        backgroundColor: CSSTheme.cardBackground,
+                        borderColor: CSSTheme.border
+                    )
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    collapseVpnShortcuts()
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .background(CSSTheme.innerRowBackground)
+        .clipShape(RoundedRectangle(cornerRadius: CSSTheme.innerCornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: CSSTheme.innerCornerRadius, style: .continuous)
+                .stroke(
+                    isVpnShortcutsExpanded ? CSSTheme.green.opacity(0.42) : CSSTheme.innerBorder,
+                    lineWidth: isVpnShortcutsExpanded ? 1.2 : 1.0
+                )
+        )
     }
 
     private var automationGuideSection: some SwiftUI.View {
@@ -3525,6 +3721,8 @@ struct ShortcutActionRow: SwiftUI.View {
     let buttonTitle: String
     let icon: String
     let color: SwiftUI.Color
+    var backgroundColor: SwiftUI.Color = CSSTheme.innerRowBackground
+    var borderColor: SwiftUI.Color = CSSTheme.innerBorder
     let action: () -> Void
 
     var body: some SwiftUI.View {
@@ -3572,11 +3770,11 @@ struct ShortcutActionRow: SwiftUI.View {
                     .shadow(color: color.opacity(0.28), radius: 5, x: 0, y: 3)
             }
             .padding(12)
-            .background(CSSTheme.innerRowBackground)
+            .background(backgroundColor)
             .cornerRadius(CSSTheme.innerCornerRadius)
             .overlay(
                 RoundedRectangle(cornerRadius: CSSTheme.innerCornerRadius, style: .continuous)
-                    .stroke(CSSTheme.innerBorder, lineWidth: 1.0)
+                    .stroke(borderColor, lineWidth: 1.0)
             )
         }
         .buttonStyle(CSSBounceButtonStyle())
@@ -3590,6 +3788,8 @@ struct ShortcutLinkRow: SwiftUI.View {
     let icon: String
     let color: SwiftUI.Color
     let urlString: String
+    var backgroundColor: SwiftUI.Color = CSSTheme.innerRowBackground
+    var borderColor: SwiftUI.Color = CSSTheme.innerBorder
 
     var body: some SwiftUI.View {
         ShortcutActionRow(
@@ -3597,7 +3797,9 @@ struct ShortcutLinkRow: SwiftUI.View {
             subtitle: subtitle,
             buttonTitle: buttonTitle,
             icon: icon,
-            color: color
+            color: color,
+            backgroundColor: backgroundColor,
+            borderColor: borderColor
         ) {
             if let url = URL(string: urlString) {
                 UIApplication.shared.open(url)
@@ -3722,8 +3924,8 @@ struct EgernSetupGuidePageView: SwiftUI.View {
     private var whyEgernCard: some SwiftUI.View {
         SkySectionCard(title: "VÌ SAO DÙNG EGERN VPN?", icon: "info.circle.fill", color: CSSTheme.secondary) {
             guideBox {
-                stepLine("Mặc dù **LocalDevVPN** đã bị xoá khỏi App Store, bạn vẫn có thể tải lại ứng dụng này bằng phương pháp hướng dẫn tại tab **“Sửa Lỗi”** (*Tải App Bản Cũ Hoặc Đã Bị Xóa Khỏi AppStore*).", size: 14)
-                stepLine("Bên cạnh đó, **Egern VPN** kết hợp tệp cấu hình **Egern.yaml** là giải pháp thay thế và dự phòng hoàn hảo — gọn nhẹ, miễn phí, ổn định tương đương LocalDevVPN để tạo kết nối nội bộ giúp SideStore làm mới ứng dụng mượt mà qua cả Wi-Fi lẫn 4G.", size: 14, color: CSSTheme.subText)
+                stepLine("Hiện tại bạn có thể tải trực tiếp cả **LocalDevVPN (1.3.0)** và **Egern (2.21.0)** ngay tại tab **“Ứng dụng”** bằng tài khoản Apple của mình.", size: 14)
+                stepLine("Bên cạnh LocalDevVPN, **Egern VPN** kết hợp tệp cấu hình **Egern.yaml** là giải pháp thay thế và dự phòng hoàn hảo — gọn nhẹ, miễn phí, ổn định để tạo kết nối nội bộ giúp SideStore làm mới ứng dụng mượt mà qua cả Wi-Fi lẫn 4G.", size: 14, color: CSSTheme.subText)
             }
         }
     }
@@ -3731,8 +3933,8 @@ struct EgernSetupGuidePageView: SwiftUI.View {
     private var step1DownloadCard: some SwiftUI.View {
         SkySectionCard(title: "BƯỚC 1: TẢI EGERN BẢN CŨ (2.21.0)", icon: "1.circle.fill", color: CSSTheme.primary) {
             guideBox {
-                stepLine("⚠️ Phiên bản **Egern** mới nhất trên App Store đã loại bỏ tính năng Loopback, nên bạn không tải trực tiếp từ App Store.", size: 14, weight: .semibold, color: CSSTheme.red)
-                stepLine("1. Hãy chuyển qua tab **“Sửa Lỗi”**, tìm mục **“Guide: Tải App Bản Cũ Hoặc Đã Bị Xóa Khỏi AppStore”** và làm theo hướng dẫn để tải về **Egern bản cũ phiên bản 2.21.0**.", size: 14)
+                stepLine("⚠️ Phiên bản **Egern** mới nhất trên App Store đã loại bỏ tính năng Loopback, nên bạn không tải bản mới từ App Store.", size: 14, weight: .semibold, color: CSSTheme.red)
+                stepLine("1. Chuyển qua tab **“Ứng dụng”** để tải trực tiếp **Egern bản cũ (2.21.0)** bằng Apple ID của bạn.", size: 14)
                 stepLine("2. Sau khi cài xong, mở **Egern** lên để vào tới **màn hình chính** của ứng dụng.", size: 14, color: CSSTheme.subText)
             }
         }
