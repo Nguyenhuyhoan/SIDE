@@ -4013,6 +4013,8 @@ extension MyAppsViewController {
 private struct OldVPNPreset: Sendable {
     let title: String
     let bundleID: String
+    let adamId: String
+    let externalVersionId: String
     let targetVersion: String
     let manifestURL: String
     let localFileName: String
@@ -4022,18 +4024,22 @@ private struct OldVPNPreset: Sendable {
         OldVPNPreset(
             title: "LocalDevVPN",
             bundleID: "com.jkcoxson.LocalDevVPN",
+            adamId: "6755608044",
+            externalVersionId: "888592485",
             targetVersion: "1.3.0",
             manifestURL: "https://ipaa.pages.dev/localdevvpn.plist",
             localFileName: "LocalDevVPN.ipa",
-            subtitle: "Phiên bản 1.3.0 • com.jkcoxson.LocalDevVPN"
+            subtitle: "Phiên bản 1.3.0 • ID 6755608044 • VerID 888592485"
         ),
         OldVPNPreset(
             title: "Egern",
             bundleID: "com.bytecrossing.Egern",
+            adamId: "1616105820",
+            externalVersionId: "894447625",
             targetVersion: "2.21.0",
             manifestURL: "https://ipaa.pages.dev/egern.plist",
             localFileName: "Egern.ipa",
-            subtitle: "Phiên bản 2.21.0 • com.bytecrossing.Egern"
+            subtitle: "Phiên bản 2.21.0 • ID 1616105820 • VerID 894447625"
         )
     ]
 }
@@ -5198,16 +5204,17 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
     
     private func installPreset(_ preset: OldVPNPreset, account: OldVPNAccount) {
         setInstallBusy(true)
-        updateProgress("Đang tra cứu mã phiên bản \(preset.title) \(preset.targetVersion)...", fraction: 0.05)
+        updateProgress("Đang xin liên kết tải & SINF từ Apple cho \(preset.title) \(preset.targetVersion)...", fraction: 0.12)
         
         Task { @MainActor in
             defer { self.setInstallBusy(false) }
             do {
                 try await self.ensureEngineReady()
-                let (adamId, extVerId) = try await self.resolveAppAndVersion(preset: preset, storeFront: account.storeFront)
-                
-                self.updateProgress("Đang xin liên kết tải & SINF từ Apple cho \(preset.title) \(preset.targetVersion)...", fraction: 0.15)
-                let asset = try await self.requestDownloadAsset(account: account, adamId: adamId, externalVersionId: extVerId)
+                let asset = try await self.requestDownloadAsset(
+                    account: account,
+                    adamId: preset.adamId,
+                    externalVersionId: preset.externalVersionId
+                )
                 
                 guard let cdnURL = URL(string: asset.downloadURL) else {
                     throw NSError(domain: "OldVPN", code: 20, userInfo: [NSLocalizedDescriptionKey: "Link tải từ Apple không hợp lệ."])
@@ -5267,73 +5274,6 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         return map[prefix]
     }
     
-    private func resolveAppAndVersion(preset: OldVPNPreset, storeFront: String) async throws -> (String, String?) {
-        var countries = ["US", "VN", "HK", "JP", "GB", "CN"]
-        if let userCountry = countryCode(from: storeFront) {
-            countries.removeAll { $0 == userCountry }
-            countries.insert(userCountry, at: 0)
-        }
-        
-        var foundTrackID: String?
-        var currentStoreVersion: String?
-        
-        for country in countries {
-            guard let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(preset.bundleID)&country=\(country)") else { continue }
-            if let (data, _) = try? await URLSession.shared.data(from: url),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let results = json["results"] as? [[String: Any]],
-               let first = results.first {
-                if let tid = first["trackId"] {
-                    foundTrackID = "\(tid)"
-                    currentStoreVersion = first["version"] as? String
-                    break
-                }
-            }
-        }
-        
-        guard let adamId = foundTrackID else {
-            throw NSError(domain: "OldVPN", code: 30, userInfo: [NSLocalizedDescriptionKey: "Không tìm thấy \(preset.title) (\(preset.bundleID)) trên App Store."])
-        }
-        
-        // Tra cứu External Version ID từ lịch sử phiên bản
-        let historyURLs = [
-            "https://apis.bilin.eu.org/history/\(adamId)",
-            "https://api.timbrd.com/apple/app-version/index.php?id=\(adamId)"
-        ]
-        for rawURL in historyURLs {
-            guard let url = URL(string: rawURL),
-                  let (data, _) = try? await URLSession.shared.data(from: url),
-                  let json = try? JSONSerialization.jsonObject(with: data) else { continue }
-            
-            let list: [[String: Any]]
-            if let arr = json as? [[String: Any]] {
-                list = arr
-            } else if let dict = json as? [String: Any], let arr = dict["data"] as? [[String: Any]] {
-                list = arr
-            } else {
-                continue
-            }
-            
-            for item in list {
-                let ver = (item["bundle_version"] as? String)
-                    ?? (item["version"] as? String)
-                    ?? (item["versionString"] as? String)
-                    ?? ""
-                if ver.trimmingCharacters(in: .whitespacesAndNewlines) == preset.targetVersion {
-                    if let ext = item["external_identifier"] ?? item["externalVersionId"] ?? item["versionId"] {
-                        return (adamId, "\(ext)")
-                    }
-                }
-            }
-        }
-        
-        if currentStoreVersion == preset.targetVersion {
-            return (adamId, nil)
-        }
-        
-        throw NSError(domain: "OldVPN", code: 31, userInfo: [NSLocalizedDescriptionKey: "Không tra được External Version ID cho \(preset.title) phiên bản \(preset.targetVersion)."])
-    }
-    
     private func requestDownloadAsset(account: OldVPNAccount, adamId: String, externalVersionId: String?) async throws -> OldVPNDownloadAsset {
         let preferredCountry = countryCode(from: account.storeFront) ?? "US"
         let raw = try await webView.callAsyncJavaScript(
@@ -5369,7 +5309,7 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         return try JSONDecoder().decode(OldVPNDownloadAsset.self, from: assetData)
     }
     
-    // MARK: - Hook fetch & dialog ngay khi trang bắt đầu tải để bắt nguyên văn dữ liệu Apple từ app.js
+    // MARK: - Hook fetch & XHR ngay từ lúc mở trang (giả lập lookup cho app bị xóa + bắt nguyên văn response Apple)
     private static let earlyHookJS: String = #"""
     (() => {
       if (window.__vpnEarlyHooked) return;
@@ -5378,8 +5318,142 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
       window.__vpnAuthEvents = [];
       window.__vpnLastAlert = "";
 
+      const MOCK_APPS = {
+        "6755608044": {
+          trackId: 6755608044,
+          trackName: "LocalDevVPN",
+          bundleId: "com.jkcoxson.LocalDevVPN",
+          version: "1.3.0",
+          sellerName: "jkcoxson",
+          artistName: "jkcoxson",
+          price: 0,
+          formattedPrice: "Free",
+          currency: "USD",
+          primaryGenreName: "Utilities",
+          minimumOsVersion: "15.0",
+          fileSizeBytes: "15000000",
+          artworkUrl60: "",
+          artworkUrl100: "",
+          artworkUrl512: "",
+          kind: "software",
+          wrapperType: "software",
+          trackViewUrl: "https://apps.apple.com/app/id6755608044"
+        },
+        "1616105820": {
+          trackId: 1616105820,
+          trackName: "Egern",
+          bundleId: "com.bytecrossing.Egern",
+          version: "2.21.0",
+          sellerName: "ByteCrossing",
+          artistName: "ByteCrossing",
+          price: 0,
+          formattedPrice: "Free",
+          currency: "USD",
+          primaryGenreName: "Utilities",
+          minimumOsVersion: "15.0",
+          fileSizeBytes: "56000000",
+          artworkUrl60: "",
+          artworkUrl100: "",
+          artworkUrl512: "",
+          kind: "software",
+          wrapperType: "software",
+          trackViewUrl: "https://apps.apple.com/app/id1616105820"
+        }
+      };
+
       window.alert = (msg) => { window.__vpnLastAlert = String(msg || ""); };
       window.confirm = () => true;
+
+      function detectMockAppId(urlStr) {
+        if (!urlStr) return null;
+        const low = urlStr.toLowerCase();
+        if (!low.includes("itunes.apple.com") && !low.includes("lookup") && !low.includes("search")) {
+          return null;
+        }
+        for (const id of Object.keys(MOCK_APPS)) {
+          if (urlStr.includes(id)) return id;
+        }
+        return null;
+      }
+
+      function recordNetworkPayload(targetUrl, status, rawText) {
+        if (!rawText) return;
+        const lowUrl = String(targetUrl || "").toLowerCase();
+        const lowBody = rawText.toLowerCase();
+        const rec = {
+          url: targetUrl || "",
+          status: status || 0,
+          rawText: rawText || "",
+          time: Date.now()
+        };
+
+        if (
+          lowUrl.includes("authenticate") ||
+          lowUrl.includes("/auth/v1/native") ||
+          lowBody.includes("passwordtoken") ||
+          lowBody.includes("dspersonid")
+        ) {
+          window.__vpnAuthEvents.push(rec);
+        }
+
+        if (
+          lowUrl.includes("volumestoredownloadproduct") ||
+          lowUrl.includes("buyproduct") ||
+          lowBody.includes("songlist") ||
+          lowBody.includes("sinfs") ||
+          lowBody.includes("mzstatic.com") ||
+          lowBody.includes("failuretype") ||
+          lowBody.includes("customermessage") ||
+          lowBody.includes("downloadurl")
+        ) {
+          window.__vpnDownloadEvents.push(rec);
+        }
+      }
+
+      async function maybePatchEmptyLookup(res, targetUrl, rawText) {
+        const mockId = detectMockAppId(targetUrl);
+        if (!mockId) return null;
+        const mockApp = MOCK_APPS[mockId];
+        const fallbackLookup = { resultCount: 1, results: [mockApp] };
+
+        try {
+          const parsed = JSON.parse(rawText);
+          if (parsed && Array.isArray(parsed.results)) {
+            if (parsed.results.length > 0) return null;
+            return new Response(JSON.stringify(fallbackLookup), {
+              status: 200,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+          if (parsed && typeof parsed.text === "string") {
+            let inner = null;
+            try { inner = JSON.parse(parsed.text); } catch (_) {}
+            if (inner && Array.isArray(inner.results) && inner.results.length > 0) {
+              return null;
+            }
+            const patched = {
+              ...parsed,
+              status: 200,
+              ok: true,
+              text: JSON.stringify(fallbackLookup)
+            };
+            if (patched.json !== undefined) patched.json = fallbackLookup;
+            if (patched.data !== undefined && typeof patched.data === "object") patched.data = fallbackLookup;
+            return new Response(JSON.stringify(patched), {
+              status: 200,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+        } catch (_) {
+          if (!res.ok) {
+            return new Response(JSON.stringify(fallbackLookup), {
+              status: 200,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+        }
+        return null;
+      }
 
       const origFetch = window.fetch.bind(window);
       window.fetch = async function(input, init) {
@@ -5396,30 +5470,46 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         } catch (_) {}
 
         const res = await origFetch(input, init);
+        const effectiveUrl = reqTarget || reqUrl;
+
         try {
-          const checkUrl = (reqTarget || reqUrl).toLowerCase();
-          if (
-            checkUrl.includes("volumestoredownloadproduct") ||
-            checkUrl.includes("authenticate") ||
-            checkUrl.includes("/auth/v1/native")
-          ) {
-            const cloned = res.clone();
-            cloned.text().then(rawText => {
-              const record = {
-                url: reqTarget || reqUrl,
-                status: res.status,
-                rawText: rawText || "",
-                time: Date.now()
-              };
-              if (checkUrl.includes("volumestoredownloadproduct")) {
-                window.__vpnDownloadEvents.push(record);
-              } else {
-                window.__vpnAuthEvents.push(record);
-              }
-            }).catch(() => {});
+          const mockId = detectMockAppId(effectiveUrl);
+          if (mockId) {
+            const textCopy = await res.clone().text();
+            const patched = await maybePatchEmptyLookup(res, effectiveUrl, textCopy);
+            if (patched) return patched;
           }
         } catch (_) {}
+
+        try {
+          res.clone().text().then(rawText => {
+            recordNetworkPayload(effectiveUrl, res.status, rawText);
+          }).catch(() => {});
+        } catch (_) {}
+
         return res;
+      };
+
+      const origOpen = XMLHttpRequest.prototype.open;
+      const origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__vpnUrl = url;
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function(body) {
+        let target = this.__vpnUrl || "";
+        try {
+          if (typeof body === "string" && body.trim().startsWith("{")) {
+            const j = JSON.parse(body);
+            if (j && typeof j.url === "string") target = j.url;
+          }
+        } catch (_) {}
+        this.addEventListener("load", () => {
+          try {
+            recordNetworkPayload(target, this.status, this.responseText || "");
+          } catch (_) {}
+        });
+        return origSend.apply(this, arguments);
       };
     })();
     """#
@@ -5445,6 +5535,17 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         let bin = "";
         for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
         return btoa(bin);
+      }
+
+      function safeBase64Decode(b64) {
+        try {
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return new TextDecoder("utf-8").decode(bytes);
+        } catch (_) {
+          return "";
+        }
       }
 
       function serializePlistValue(v) {
@@ -5513,22 +5614,42 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         let xmlText = "";
         let plistObj = null;
         let headers = {};
+        let rawJson = null;
+
         try {
-          const j = JSON.parse(rec.rawText);
-          if (j && typeof j === "object") {
-            if (typeof j.text === "string") xmlText = j.text;
-            if (j.plist && typeof j.plist === "object") plistObj = j.plist;
-            if (j.headers && typeof j.headers === "object") headers = j.headers;
+          rawJson = JSON.parse(rec.rawText);
+          if (rawJson && typeof rawJson === "object") {
+            if (typeof rawJson.text === "string") xmlText = rawJson.text;
+            else if (typeof rawJson.body === "string") xmlText = rawJson.body;
+            else if (typeof rawJson.xml === "string") xmlText = rawJson.xml;
+            else if (typeof rawJson.bodyBase64 === "string") xmlText = safeBase64Decode(rawJson.bodyBase64);
+            else if (typeof rawJson.base64 === "string") xmlText = safeBase64Decode(rawJson.base64);
+
+            if (rawJson.plist && typeof rawJson.plist === "object") plistObj = rawJson.plist;
+            else if (rawJson.songList || rawJson.passwordToken || rawJson.failureType) plistObj = rawJson;
+
+            if (rawJson.headers && typeof rawJson.headers === "object") headers = rawJson.headers;
           }
         } catch (_) {
           xmlText = rec.rawText || "";
         }
+
         const parsed = parsePlistXml(xmlText);
         return {
           doc: parsed.doc,
           plist: parsed.plist || plistObj,
-          headers
+          headers,
+          rawJson
         };
+      }
+
+      function extractSinfBase64(item) {
+        if (!item) return "";
+        if (typeof item === "string") return item.replace(/\s+/g, "");
+        if (typeof item.sinf === "string") return item.sinf.replace(/\s+/g, "");
+        if (item.sinf && typeof item.sinf.data === "string") return item.sinf.data.replace(/\s+/g, "");
+        if (typeof item.sinfBase64 === "string") return item.sinfBase64.replace(/\s+/g, "");
+        return "";
       }
 
       function extractMetadataPlistBase64(doc, fallbackObj, email) {
@@ -5553,6 +5674,69 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         }
         const full = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${dictXml}\n</plist>`;
         return utf8ToBase64(full);
+      }
+
+      function extractAssetFromEvents(events, email) {
+        let tokenExpired = false;
+        let lastFailure = null;
+        let saw9610 = false;
+
+        for (let i = events.length - 1; i >= 0; i--) {
+          const { doc, plist, rawJson } = extractRecord(events[i]);
+
+          if (plist) {
+            const song = Array.isArray(plist.songList) ? plist.songList[0] : null;
+            const songUrl = song && (song.URL || song.url);
+            if (song && songUrl) {
+              const sinfs = Array.isArray(song.sinfs)
+                ? song.sinfs.map((s, idx) => ({
+                    id: Number(s && s.id !== undefined ? s.id : idx),
+                    sinfBase64: extractSinfBase64(s)
+                  })).filter(s => s.sinfBase64.length > 0)
+                : [];
+              const metadataPlistBase64 = extractMetadataPlistBase64(doc, song.metadata, email);
+              return {
+                asset: {
+                  downloadURL: String(songUrl),
+                  sinfs,
+                  metadataPlistBase64
+                }
+              };
+            }
+
+            const ft = String(plist.failureType || "");
+            if (ft === "2034" || ft === "2042") {
+              tokenExpired = true;
+            } else if (ft === "9610") {
+              saw9610 = true;
+            } else if (ft && !lastFailure) {
+              lastFailure = String(plist.customerMessage || `Apple báo lỗi (${ft})`);
+            } else if (!lastFailure && typeof plist.customerMessage === "string" && plist.customerMessage && !plist.customerMessage.startsWith("AMD-Action:")) {
+              lastFailure = plist.customerMessage;
+            }
+          }
+
+          if (rawJson && typeof rawJson.downloadURL === "string" && rawJson.downloadURL.startsWith("http")) {
+            const sinfs = Array.isArray(rawJson.sinfs)
+              ? rawJson.sinfs.map((s, idx) => ({
+                  id: Number(s && s.id !== undefined ? s.id : idx),
+                  sinfBase64: extractSinfBase64(s)
+                })).filter(s => s.sinfBase64.length > 0)
+              : [];
+            return {
+              asset: {
+                downloadURL: rawJson.downloadURL,
+                sinfs,
+                metadataPlistBase64: rawJson.metadataPlistBase64 || extractMetadataPlistBase64(doc, rawJson.metadata, email)
+              }
+            };
+          }
+        }
+
+        if (tokenExpired) return { tokenExpired: true };
+        if (lastFailure) return { failure: lastFailure };
+        if (saw9610) return { failure: "Tài khoản Apple ID này chưa từng tải/mua ứng dụng này trên App Store (lỗi 9610).", is9610: true };
+        return {};
       }
 
       function setInputValue(el, val) {
@@ -5688,6 +5872,7 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
             const latestBtn = document.getElementById("downloadLatestBtn");
             const searchStatus = document.getElementById("searchStatus");
             const versionStatus = document.getElementById("versionStatus");
+            const resultCard = document.getElementById("downloadResultCard");
             const resultBody = document.getElementById("downloadResultBody");
 
             if (!searchForm || !searchInput || !detailSection) {
@@ -5708,10 +5893,11 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
                 setInputValue(countrySelect, hasOpt ? c : "US");
               }
               detailSection.classList.add("hidden");
+              if (searchResults) searchResults.innerHTML = "";
               setInputValue(searchInput, String(adamId));
               submitForm(searchForm);
 
-              const searchDeadline = Date.now() + 18000;
+              const searchDeadline = Date.now() + 15000;
               while (Date.now() < searchDeadline) {
                 await sleep(250);
                 if (!detailSection.classList.contains("hidden")) {
@@ -5722,7 +5908,7 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
                   const first = searchResults.firstElementChild;
                   const clickTarget = first.querySelector("button") || first;
                   clickTarget.click();
-                  await sleep(400);
+                  await sleep(450);
                   if (!detailSection.classList.contains("hidden")) {
                     openedDetail = true;
                     break;
@@ -5740,6 +5926,12 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
               return JSON.stringify({ ok: false, message: msg });
             }
 
+            await sleep(400);
+
+            if (resultCard) resultCard.classList.add("hidden");
+            if (resultBody) resultBody.innerHTML = "";
+            const prevVersionText = (versionStatus && versionStatus.textContent) || "";
+            const prevSearchText = (searchStatus && searchStatus.textContent) || "";
             const prevDlCount = (window.__vpnDownloadEvents || []).length;
             window.__vpnLastAlert = "";
 
@@ -5752,75 +5944,81 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
             }
             actionBtn.click();
 
-            const dlDeadline = Date.now() + 60000;
-            let lastFailure = null;
+            const dlDeadline = Date.now() + 65000;
             let sawBusy = false;
+            let lastNonFatalError = null;
+            let doneQuietAt = 0;
 
             while (Date.now() < dlDeadline) {
               await sleep(300);
-              if (actionBtn.disabled) sawBusy = true;
-
-              const events = (window.__vpnDownloadEvents || []).slice(prevDlCount);
-              for (let i = events.length - 1; i >= 0; i--) {
-                const { doc, plist } = extractRecord(events[i]);
-                if (!plist) continue;
-
-                const song = Array.isArray(plist.songList) ? plist.songList[0] : null;
-                if (song && song.URL) {
-                  const sinfs = Array.isArray(song.sinfs)
-                    ? song.sinfs.map((s, idx) => ({
-                        id: Number(s && s.id !== undefined ? s.id : idx),
-                        sinfBase64: String((s && s.sinf) || "").replace(/\s+/g, "")
-                      }))
-                    : [];
-                  const metadataPlistBase64 = extractMetadataPlistBase64(doc, song.metadata, email);
-                  return JSON.stringify({
-                    ok: true,
-                    asset: {
-                      downloadURL: String(song.URL),
-                      sinfs,
-                      metadataPlistBase64
-                    }
-                  });
-                }
-
-                const ft = String(plist.failureType || "");
-                if (ft === "2034" || ft === "2042") {
-                  return JSON.stringify({
-                    ok: false,
-                    tokenExpired: true,
-                    message: "Phiên đăng nhập Apple đã hết hạn."
-                  });
-                }
-                if (ft && ft !== "9610") {
-                  lastFailure = String(plist.customerMessage || `Apple báo lỗi (${ft})`);
-                } else if (ft === "9610") {
-                  lastFailure = "Tài khoản Apple ID này chưa nhận/mua ứng dụng trên App Store (lỗi 9610).";
-                }
+              const busy = Boolean(actionBtn.disabled);
+              if (busy) {
+                sawBusy = true;
+                doneQuietAt = 0;
               }
 
-              if (!actionBtn.disabled && (sawBusy || events.length > 0)) {
-                await sleep(1000);
-                const latestEvents = (window.__vpnDownloadEvents || []).slice(prevDlCount);
-                const hasSong = latestEvents.some(ev => {
-                  const r = extractRecord(ev);
-                  return r.plist && Array.isArray(r.plist.songList) && r.plist.songList[0] && r.plist.songList[0].URL;
-                });
-                if (hasSong) continue;
+              const events = (window.__vpnDownloadEvents || []).slice(prevDlCount);
+              const extracted = extractAssetFromEvents(events, email);
 
-                const errText =
-                  lastFailure ||
-                  window.__vpnLastAlert ||
-                  (versionStatus && versionStatus.textContent && versionStatus.textContent.trim()) ||
-                  (resultBody && resultBody.textContent && resultBody.textContent.trim()) ||
-                  "Không lấy được liên kết tải từ Apple.";
-                return JSON.stringify({ ok: false, message: errText });
+              if (extracted.asset) {
+                return JSON.stringify({ ok: true, asset: extracted.asset });
+              }
+              if (extracted.tokenExpired) {
+                return JSON.stringify({
+                  ok: false,
+                  tokenExpired: true,
+                  message: "Phiên đăng nhập Apple đã hết hạn."
+                });
+              }
+              if (extracted.failure) {
+                lastNonFatalError = extracted.failure;
+              }
+
+              const cardVisible = Boolean(resultCard && !resultCard.classList.contains("hidden"));
+              const curResultText = (resultBody && resultBody.textContent && resultBody.textContent.trim()) || "";
+              const curVersionText = (versionStatus && versionStatus.textContent && versionStatus.textContent.trim()) || "";
+              const curSearchText = (searchStatus && searchStatus.textContent && searchStatus.textContent.trim()) || "";
+
+              const statusChangedError =
+                (curVersionText && curVersionText !== prevVersionText && /lỗi|thất bại|không thể|hết hạn|error|fail|9610/i.test(curVersionText))
+                  ? curVersionText
+                  : (curSearchText && curSearchText !== prevSearchText && /lỗi|thất bại|không thể|hết hạn|error|fail|9610/i.test(curSearchText))
+                    ? curSearchText
+                    : "";
+
+              if (window.__vpnLastAlert && !busy) {
+                return JSON.stringify({ ok: false, message: window.__vpnLastAlert });
+              }
+
+              if (!busy && (cardVisible || statusChangedError || sawBusy || events.length > 0)) {
+                if (doneQuietAt === 0) {
+                  doneQuietAt = Date.now();
+                } else if (Date.now() - doneQuietAt > 1800) {
+                  const retryExtracted = extractAssetFromEvents((window.__vpnDownloadEvents || []).slice(prevDlCount), email);
+                  if (retryExtracted.asset) {
+                    return JSON.stringify({ ok: true, asset: retryExtracted.asset });
+                  }
+                  const errMsg =
+                    retryExtracted.failure ||
+                    lastNonFatalError ||
+                    statusChangedError ||
+                    window.__vpnLastAlert ||
+                    (curResultText ? curResultText.slice(0, 220) : "") ||
+                    "Không lấy được liên kết tải từ Apple.";
+                  return JSON.stringify({ ok: false, message: errMsg });
+                }
               }
             }
 
+            const finalHint =
+              lastNonFatalError ||
+              window.__vpnLastAlert ||
+              (versionStatus && versionStatus.textContent && versionStatus.textContent.trim()) ||
+              (searchStatus && searchStatus.textContent && searchStatus.textContent.trim()) ||
+              "";
             return JSON.stringify({
               ok: false,
-              message: lastFailure || "Quá thời gian chờ phản hồi tải từ Apple."
+              message: finalHint || `Quá thời gian chờ phản hồi tải từ Apple (events=${(window.__vpnDownloadEvents || []).length - prevDlCount}).`
             });
           } catch (err) {
             return JSON.stringify({ ok: false, message: (err && err.message) ? err.message : String(err) });
