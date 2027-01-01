@@ -77,6 +77,14 @@ private struct CSSTheme {
         light: UIColor(red: 36/255, green: 162/255, blue: 68/255, alpha: 1.0),
         dark: UIColor(red: 56/255, green: 212/255, blue: 96/255, alpha: 1.0)
     )
+    static let greenPillBg = dynamic(
+        light: UIColor(red: 235/255, green: 250/255, blue: 239/255, alpha: 1.0),
+        dark: UIColor(red: 56/255, green: 212/255, blue: 96/255, alpha: 0.16)
+    )
+    static let greenPillBorder = dynamic(
+        light: UIColor(red: 36/255, green: 162/255, blue: 68/255, alpha: 0.28),
+        dark: UIColor(red: 56/255, green: 212/255, blue: 96/255, alpha: 0.36)
+    )
     static let red = dynamic(
         light: UIColor(red: 220/255, green: 53/255, blue: 69/255, alpha: 1.0),
         dark: UIColor(red: 255/255, green: 88/255, blue: 104/255, alpha: 1.0)
@@ -210,7 +218,6 @@ class MyAppsViewController: UICollectionViewController
     private var heroSideloadSpinner: UIActivityIndicatorView?
     private var heroLiveContainerButton: UIButton?
     private var heroDoctorButton: UIButton?
-    private var heroOldVPNButton: UIButton?
     private var floatingBackButton: UIButton?
     private let heroTopSpace: CGFloat = 136.0
     
@@ -784,10 +791,11 @@ private extension MyAppsViewController {
         doctorBtn.translatesAutoresizingMaskIntoConstraints = false
         let docIconCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
         doctorBtn.setImage(UIImage(systemName: "stethoscope", withConfiguration: docIconCfg), for: .normal)
-        doctorBtn.setTitle(" Bác Sĩ Hệ Thống", for: .normal)
+        doctorBtn.setTitle(" Bác Sĩ Hệ Thống • Khám lỗi VPN, Pairing & Chứng chỉ", for: .normal)
         doctorBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
         doctorBtn.titleLabel?.adjustsFontSizeToFitWidth = true
-        doctorBtn.titleLabel?.minimumScaleFactor = 0.8
+        doctorBtn.titleLabel?.minimumScaleFactor = 0.72
+        doctorBtn.titleLabel?.lineBreakMode = .byTruncatingTail
         doctorBtn.tintColor = CSSTheme.pureWhite
         doctorBtn.setTitleColor(CSSTheme.pureWhite, for: .normal)
         doctorBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.20)
@@ -798,31 +806,6 @@ private extension MyAppsViewController {
         doctorBtn.addTarget(self, action: #selector(openSystemDiagnostic(_:)), for: .touchUpInside)
         self.heroDoctorButton = doctorBtn
         
-        let oldVPNBtn = UIButton(type: .system)
-        oldVPNBtn.translatesAutoresizingMaskIntoConstraints = false
-        let vpnIconCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
-        oldVPNBtn.setImage(UIImage(systemName: "arrow.down.circle.fill", withConfiguration: vpnIconCfg), for: .normal)
-        oldVPNBtn.setTitle(" Tải LocalDevVPN", for: .normal)
-        oldVPNBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
-        oldVPNBtn.titleLabel?.adjustsFontSizeToFitWidth = true
-        oldVPNBtn.titleLabel?.minimumScaleFactor = 0.8
-        oldVPNBtn.tintColor = CSSTheme.pureWhite
-        oldVPNBtn.setTitleColor(CSSTheme.pureWhite, for: .normal)
-        oldVPNBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.24)
-        oldVPNBtn.layer.cornerRadius = 13.5
-        oldVPNBtn.layer.borderWidth = 1.0
-        oldVPNBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.55).cgColor
-        oldVPNBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
-        oldVPNBtn.addTarget(self, action: #selector(openOldVPNInstaller(_:)), for: .touchUpInside)
-        self.heroOldVPNButton = oldVPNBtn
-        
-        let bottomButtonsStack = UIStackView(arrangedSubviews: [doctorBtn, oldVPNBtn])
-        bottomButtonsStack.translatesAutoresizingMaskIntoConstraints = false
-        bottomButtonsStack.axis = .horizontal
-        bottomButtonsStack.alignment = .fill
-        bottomButtonsStack.distribution = .fillEqually
-        bottomButtonsStack.spacing = 8
-        
         self.refreshHeroBannerColors()
         
         self.sideloadingProgressView.layer.cornerRadius = 2
@@ -832,7 +815,7 @@ private extension MyAppsViewController {
         heroCard.addSubview(subLabel)
         heroCard.addSubview(addBtn)
         heroCard.addSubview(lcBtn)
-        heroCard.addSubview(bottomButtonsStack)
+        heroCard.addSubview(doctorBtn)
         heroCard.addSubview(self.sideloadingProgressView)
         headerContainer.addSubview(heroCard)
         self.collectionView.addSubview(headerContainer)
@@ -864,10 +847,10 @@ private extension MyAppsViewController {
             subLabel.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
             subLabel.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
             
-            bottomButtonsStack.topAnchor.constraint(equalTo: subLabel.bottomAnchor, constant: 8),
-            bottomButtonsStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 10),
-            bottomButtonsStack.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -10),
-            bottomButtonsStack.heightAnchor.constraint(equalToConstant: 27),
+            doctorBtn.topAnchor.constraint(equalTo: subLabel.bottomAnchor, constant: 8),
+            doctorBtn.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 10),
+            doctorBtn.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -10),
+            doctorBtn.heightAnchor.constraint(equalToConstant: 27),
             
             self.sideloadingProgressView.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
             self.sideloadingProgressView.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
@@ -1329,6 +1312,8 @@ private extension MyAppsViewController {
     func styleSectionHeader(_ headerView: InstalledAppsCollectionHeaderView, showDoctorShortcut: Bool = false) {
         headerView.textLabel.textColor = CSSTheme.blue
         headerView.textLabel.font = UIFont.systemFont(ofSize: 16, weight: .heavy)
+        headerView.textLabel.adjustsFontSizeToFitWidth = true
+        headerView.textLabel.minimumScaleFactor = 0.75
         
         let underlineTag = 9991
         if headerView.viewWithTag(underlineTag) == nil {
@@ -1348,6 +1333,7 @@ private extension MyAppsViewController {
         }
         
         let doctorHeaderTag = 9995
+        let vpnHeaderTag = 9996
         if showDoctorShortcut {
             let docBtn: UIButton
             if let existing = headerView.viewWithTag(doctorHeaderTag) as? UIButton {
@@ -1356,26 +1342,61 @@ private extension MyAppsViewController {
                 let newBtn = UIButton(type: .system)
                 newBtn.tag = doctorHeaderTag
                 newBtn.translatesAutoresizingMaskIntoConstraints = false
-                newBtn.setTitle("  🩺 Bác Sĩ  ", for: .normal)
+                newBtn.setTitle("🩺 Bác Sĩ", for: .normal)
                 newBtn.setTitleColor(CSSTheme.purple, for: .normal)
-                newBtn.titleLabel?.font = UIFont.systemFont(ofSize: 12.0, weight: .bold)
+                newBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
                 newBtn.backgroundColor = CSSTheme.purplePillBg
                 newBtn.layer.cornerRadius = 12
                 newBtn.layer.borderWidth = 1.0
+                newBtn.contentEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+                newBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+                newBtn.setContentHuggingPriority(.required, for: .horizontal)
                 newBtn.addTarget(self, action: #selector(openSystemDiagnostic(_:)), for: .touchUpInside)
                 headerView.addSubview(newBtn)
                 
                 NSLayoutConstraint.activate([
-                    newBtn.trailingAnchor.constraint(equalTo: headerView.button.leadingAnchor, constant: -6),
+                    newBtn.trailingAnchor.constraint(equalTo: headerView.button.leadingAnchor, constant: -5),
                     newBtn.centerYAnchor.constraint(equalTo: headerView.button.centerYAnchor),
-                    newBtn.heightAnchor.constraint(equalTo: headerView.button.heightAnchor),
-                    newBtn.leadingAnchor.constraint(greaterThanOrEqualTo: headerView.textLabel.trailingAnchor, constant: 8)
+                    newBtn.heightAnchor.constraint(equalTo: headerView.button.heightAnchor)
                 ])
                 docBtn = newBtn
             }
             docBtn.layer.borderColor = CSSTheme.cg(CSSTheme.purplePillBorder, for: headerView.traitCollection)
+            
+            let vpnBtn: UIButton
+            if let existing = headerView.viewWithTag(vpnHeaderTag) as? UIButton {
+                vpnBtn = existing
+            } else {
+                let newBtn = UIButton(type: .system)
+                newBtn.tag = vpnHeaderTag
+                newBtn.translatesAutoresizingMaskIntoConstraints = false
+                let vpnIconCfg = UIImage.SymbolConfiguration(pointSize: 10.5, weight: .bold)
+                newBtn.setImage(UIImage(systemName: "arrow.down.circle.fill", withConfiguration: vpnIconCfg), for: .normal)
+                newBtn.setTitle(" Tải VPN", for: .normal)
+                newBtn.tintColor = CSSTheme.green
+                newBtn.setTitleColor(CSSTheme.green, for: .normal)
+                newBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+                newBtn.backgroundColor = CSSTheme.greenPillBg
+                newBtn.layer.cornerRadius = 12
+                newBtn.layer.borderWidth = 1.0
+                newBtn.contentEdgeInsets = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+                newBtn.setContentCompressionResistancePriority(.required, for: .horizontal)
+                newBtn.setContentHuggingPriority(.required, for: .horizontal)
+                newBtn.addTarget(self, action: #selector(openOldVPNInstaller(_:)), for: .touchUpInside)
+                headerView.addSubview(newBtn)
+                
+                NSLayoutConstraint.activate([
+                    newBtn.trailingAnchor.constraint(equalTo: docBtn.leadingAnchor, constant: -5),
+                    newBtn.centerYAnchor.constraint(equalTo: headerView.button.centerYAnchor),
+                    newBtn.heightAnchor.constraint(equalTo: headerView.button.heightAnchor),
+                    newBtn.leadingAnchor.constraint(greaterThanOrEqualTo: headerView.textLabel.trailingAnchor, constant: 6)
+                ])
+                vpnBtn = newBtn
+            }
+            vpnBtn.layer.borderColor = CSSTheme.cg(CSSTheme.greenPillBorder, for: headerView.traitCollection)
         } else {
             headerView.viewWithTag(doctorHeaderTag)?.removeFromSuperview()
+            headerView.viewWithTag(vpnHeaderTag)?.removeFromSuperview()
         }
     }
     
@@ -1465,6 +1486,9 @@ private extension MyAppsViewController {
                 }
                 if let docBtn = appsHeader.viewWithTag(9995) {
                     docBtn.layer.borderColor = CSSTheme.cg(CSSTheme.purplePillBorder, for: appsHeader.traitCollection)
+                }
+                if let vpnBtn = appsHeader.viewWithTag(9996) {
+                    vpnBtn.layer.borderColor = CSSTheme.cg(CSSTheme.greenPillBorder, for: appsHeader.traitCollection)
                 }
             }
         }
@@ -3089,7 +3113,7 @@ extension MyAppsViewController
                 
                 if UserDefaults.standard.activeAppsLimit == nil || UserDefaults.standard.isAppLimitDisabled
                 {
-                    headerView.textLabel.text = "ĐÃ CÀI ĐẶT"
+                    headerView.textLabel.text = "APPS"
                 }
                 else
                 {
@@ -3100,7 +3124,7 @@ extension MyAppsViewController
                 headerView.button.activityIndicatorView.color = CSSTheme.blue
                 headerView.button.setTitle("  Làm mới tất cả  ", for: .normal)
                 headerView.button.setTitleColor(CSSTheme.blue, for: .normal)
-                headerView.button.titleLabel?.font = UIFont.systemFont(ofSize: 12.5, weight: .bold)
+                headerView.button.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
                 headerView.button.backgroundColor = CSSTheme.pillBg
                 headerView.button.layer.cornerRadius = 12
                 headerView.button.layer.borderWidth = 1.0
