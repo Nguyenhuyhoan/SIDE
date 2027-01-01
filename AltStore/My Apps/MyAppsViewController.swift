@@ -4172,7 +4172,110 @@ private enum LocalDevStoreError: LocalizedError {
     }
 }
 
+private enum LocalDevApplePlist {
+    static func dictionary(_ data: Data) throws -> [String: Any] {
+        guard !data.isEmpty else {
+            throw LocalDevStoreError.appleError("Máy chủ Apple trả về dữ liệu trống.")
+        }
+        if let value = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
+            return value
+        }
+        let delegate = Envelope()
+        let parser = XMLParser(data: data)
+        parser.shouldProcessNamespaces = true
+        parser.shouldResolveExternalEntities = false
+        parser.delegate = delegate
+        guard parser.parse(), let root = delegate.root else {
+            throw LocalDevStoreError.invalidResponse
+        }
+        var payload = [root]
+        for wrapper in ["Document", "Protocol"] {
+            if payload.count == 1, payload[0].name == wrapper {
+                payload = payload[0].children
+            }
+        }
+        let xml: String
+        if payload.count == 1, payload[0].name == "plist" {
+            xml = payload[0].xml
+        } else if payload.count == 1, payload[0].name == "dict" {
+            xml = "<plist version=\"1.0\">" + payload[0].xml + "</plist>"
+        } else if payload.first?.name == "key" {
+            xml = "<plist version=\"1.0\"><dict>" + payload.map(\.xml).joined() + "</dict></plist>"
+        } else {
+            throw LocalDevStoreError.invalidResponse
+        }
+        guard let dict = try? PropertyListSerialization.propertyList(from: Data(xml.utf8), format: nil) as? [String: Any] else {
+            throw LocalDevStoreError.invalidResponse
+        }
+        return dict
+    }
+
+    static func format(_ data: Data) -> String {
+        if data.isEmpty { return "empty" }
+        if data.starts(with: Data("bplist".utf8)) { return "binary-plist" }
+        let prefix = String(decoding: data.prefix(256), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if prefix.contains("<document") { return "apple-document" }
+        if prefix.contains("<html") || prefix.hasPrefix("<!doctype html") { return "html" }
+        if prefix.hasPrefix("<?xml") || prefix.hasPrefix("<plist") || prefix.hasPrefix("<dict") { return "xml" }
+        if prefix.hasPrefix("{") || prefix.hasPrefix("[") { return "json" }
+        return "other"
+    }
+
+    static func string(_ value: Any?) -> String {
+        if let s = value as? String { return s }
+        if let n = value as? NSNumber { return n.stringValue }
+        return ""
+    }
+
+    private final class Node {
+        let name: String
+        var text = ""
+        var children: [Node] = []
+        init(_ name: String) { self.name = name }
+        var xml: String {
+            let escaped = text
+                .replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+            let opening = name == "plist" ? "<plist version=\"1.0\">" : "<\(name)>"
+            return opening + escaped + children.map(\.xml).joined() + "</\(name)>"
+        }
+    }
+
+    private final class Envelope: NSObject, XMLParserDelegate {
+        var root: Node?
+        var stack: [Node] = []
+        let allowed: Set<String> = ["Document", "Protocol", "plist", "dict", "array", "key", "string", "data", "integer", "real", "date", "true", "false"]
+        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
+            guard allowed.contains(elementName), stack.count < 64 else { parser.abortParsing(); return }
+            let node = Node(elementName)
+            if let parent = stack.last { parent.children.append(node) }
+            else if root == nil { root = node }
+            else { parser.abortParsing(); return }
+            stack.append(node)
+        }
+        func parser(_ parser: XMLParser, foundCharacters string: String) { stack.last?.text += string }
+        func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
+            if let text = String(data: CDATABlock, encoding: .utf8) { stack.last?.text += text }
+        }
+        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
+            _ = stack.popLast()
+        }
+    }
+}
+
 private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private struct AuthSession {
+        let appleID: String
+        let displayName: String
+        let dsid: String
+        let token: String
+        let storeFront: String
+        let pod: String
+        let cookie: String
+    }
+
     private let targetAppID: String
     private let targetVersionID: String?
     private let ipaFileName: String
@@ -4184,14 +4287,20 @@ private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate
         super.init()
     }
 
-    private let userAgent = "Configurator/2.15 (Macintosh; OS X 11.0.0; 16G29) AppleWebKit/2603.3.8"
-    private lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+    private let userAgent = "Configurator/2.17 (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6"
+    private lazy var session: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.httpShouldSetCookies = false
+        cfg.httpCookieAcceptPolicy = .never
+        cfg.timeoutIntervalForRequest = 30
+        return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+    }()
 
     private var deviceGUID: String {
-        if let saved = UserDefaults.standard.string(forKey: "LocalDevVPN_StoreGUID") {
+        if let saved = UserDefaults.standard.string(forKey: "LocalDevVPN_StoreGUID"), saved.count == 12 {
             return saved
         }
-        let hex = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).uppercased()
+        let hex = (0..<6).map { _ in String(format: "%02X", UInt8.random(in: 0...255)) }.joined()
         UserDefaults.standard.set(hex, forKey: "LocalDevVPN_StoreGUID")
         return hex
     }
@@ -4203,22 +4312,16 @@ private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        if let original = task.originalRequest, let newURL = request.url {
-            var redirected = original
-            redirected.url = newURL
-            completionHandler(redirected)
-        } else {
-            completionHandler(request)
-        }
+        completionHandler(nil)
     }
 
-    private func asyncData(for request: URLRequest) async throws -> (Data, URLResponse) {
+    private func rawData(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         try await withCheckedThrowingContinuation { cont in
             let task = self.session.dataTask(with: request) { data, response, error in
                 if let error = error {
                     cont.resume(throwing: error)
-                } else if let data = data, let response = response {
-                    cont.resume(returning: (data, response))
+                } else if let data = data, let http = response as? HTTPURLResponse {
+                    cont.resume(returning: (data, http))
                 } else {
                     cont.resume(throwing: LocalDevStoreError.invalidResponse)
                 }
@@ -4227,9 +4330,106 @@ private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate
         }
     }
 
+    private func normalizeAuthURL(_ url: URL) -> URL {
+        guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        if comps.path == "/WebObjects/MZFinance.woa/wa/authenticate" {
+            comps.path = "/WebObjects/MZFinance.woa/wa/authenticate/"
+        }
+        return comps.url ?? url
+    }
+
+    private func capturePod(from response: HTTPURLResponse, current: String) -> String {
+        if let p = response.value(forHTTPHeaderField: "pod")?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !p.isEmpty, p.allSatisfy({ $0.isASCII && $0.isNumber }) {
+            return p
+        }
+        for hostCandidate in [
+            response.value(forHTTPHeaderField: "Location").flatMap { URL(string: $0, relativeTo: response.url)?.host },
+            response.url?.host
+        ].compactMap({ $0?.lowercased() }) {
+            if hostCandidate.hasPrefix("p"), hostCandidate.hasSuffix("-buy.itunes.apple.com") {
+                let digits = String(hostCandidate.dropFirst().dropLast("-buy.itunes.apple.com".count))
+                if !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                    return digits
+                }
+            }
+        }
+        return current
+    }
+
+    private func mergeCookies(_ existing: String, from response: HTTPURLResponse) -> String {
+        guard let url = response.url else { return existing }
+        var fields: [String: String] = [:]
+        for (k, v) in response.allHeaderFields { fields[String(describing: k)] = String(describing: v) }
+        let received = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
+        guard !received.isEmpty else { return existing }
+
+        var names: [String] = []
+        var values: [String: String] = [:]
+        for part in existing.split(separator: ";") {
+            let pair = part.trimmingCharacters(in: .whitespaces)
+            guard let eq = pair.firstIndex(of: "="), eq != pair.startIndex else { continue }
+            let name = String(pair[..<eq])
+            if values[name] == nil { names.append(name) }
+            values[name] = String(pair[pair.index(after: eq)...])
+        }
+        let now = Date()
+        for c in received {
+            if c.value.isEmpty || (c.expiresDate.map { $0 <= now } ?? false) {
+                values[c.name] = nil
+                names.removeAll { $0 == c.name }
+            } else {
+                if values[c.name] == nil { names.append(c.name) }
+                values[c.name] = c.value
+            }
+        }
+        return names.compactMap { n in values[n].map { "\(n)=\($0)" } }.joined(separator: "; ")
+    }
+
+    private func postWithRedirects(
+        url initialURL: URL,
+        body: Data,
+        headers baseHeaders: [String: String],
+        initialCookie: String = "",
+        initialPod: String = ""
+    ) async throws -> (data: Data, response: HTTPURLResponse, cookie: String, pod: String) {
+        var currentURL = normalizeAuthURL(initialURL)
+        var cookie = initialCookie
+        var pod = initialPod
+
+        for _ in 0..<6 {
+            var req = URLRequest(url: currentURL)
+            req.httpMethod = "POST"
+            req.httpBody = body
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            req.setValue("en-us", forHTTPHeaderField: "Accept-Language")
+            for (k, v) in baseHeaders where !v.isEmpty {
+                req.setValue(v, forHTTPHeaderField: k)
+            }
+            if !cookie.isEmpty {
+                req.setValue(cookie, forHTTPHeaderField: "Cookie")
+            }
+
+            let (data, http) = try await rawData(for: req)
+            cookie = mergeCookies(cookie, from: http)
+            pod = capturePod(from: http, current: pod)
+
+            if [301, 302, 303, 307, 308].contains(http.statusCode),
+               let loc = http.value(forHTTPHeaderField: "Location"),
+               let next = URL(string: loc, relativeTo: currentURL)?.absoluteURL {
+                currentURL = normalizeAuthURL(next)
+                continue
+            }
+            return (data, http, cookie, pod)
+        }
+        throw LocalDevStoreError.appleError("Quá nhiều lần chuyển hướng từ máy chủ Apple.")
+    }
+
     private func asyncDownload(from url: URL, to destination: URL) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            let task = self.session.downloadTask(with: url) { tempURL, _, error in
+            let dlSession = URLSession(configuration: .ephemeral)
+            let task = dlSession.downloadTask(with: url) { tempURL, _, error in
+                dlSession.finishTasksAndInvalidate()
                 if let error = error {
                     cont.resume(throwing: error)
                     return
@@ -4252,7 +4452,7 @@ private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate
 
     func downloadIPA(email: String, password: String, twoFactorCode: String?) async throws -> URL {
         let auth = try await authenticate(email: email, password: password, twoFactorCode: twoFactorCode)
-        let info = try await fetchDownloadInfo(dsid: auth.dsid, token: auth.token, storeFront: auth.storeFront)
+        let info = try await fetchDownloadInfo(auth: auth)
 
         let destIPA = FileManager.default.temporaryDirectory.appendingPathComponent(ipaFileName)
         try await asyncDownload(from: info.url, to: destIPA)
@@ -4260,82 +4460,236 @@ private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate
         return destIPA
     }
 
-    private func authenticate(email: String, password: String, twoFactorCode: String?) async throws -> (dsid: String, token: String, storeFront: String?) {
-        let url = URL(string: "https://p25-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate?guid=\(deviceGUID)")!
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/x-apple-plist", forHTTPHeaderField: "Content-Type")
-        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-
-        let body: [String: Any] = [
+    private func authenticate(email: String, password: String, twoFactorCode: String?) async throws -> AuthSession {
+        let trimmedCode = (twoFactorCode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let bodyDict: [String: Any] = [
             "appleId": email,
-            "attempt": twoFactorCode == nil ? "4" : "2",
+            "attempt": trimmedCode.isEmpty ? "1" : "2",
             "createSession": "true",
             "guid": deviceGUID,
-            "password": twoFactorCode != nil ? (password + twoFactorCode!) : password,
+            "password": trimmedCode.isEmpty ? password : (password + trimmedCode),
             "rmp": "0",
             "why": "signIn"
         ]
-        req.httpBody = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
+        let bodyData = try PropertyListSerialization.data(fromPropertyList: bodyDict, format: .xml, options: 0)
 
-        let (data, response) = try await asyncData(for: req)
-        let storeFront = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "X-Set-Apple-Store-Front")
+        let authURL = URL(string: "https://p25-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/?guid=\(deviceGUID)")!
+        let result = try await postWithRedirects(
+            url: authURL,
+            body: bodyData,
+            headers: ["Content-Type": "application/x-www-form-urlencoded"]
+        )
 
-        guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-            throw LocalDevStoreError.invalidResponse
+        if let amdAction = result.response.value(forHTTPHeaderField: "X-Apple-AMD-Action")?.uppercased(),
+           !amdAction.isEmpty {
+            throw LocalDevStoreError.appleError("Apple yêu cầu xác thực thiết bị SAP (AMD-Action: \(amdAction)).")
         }
-        if let failure = plist["failureType"] as? String, !failure.isEmpty {
-            let msg = (plist["customerMessage"] as? String) ?? failure
-            if msg == "MZFinance.BadLogin.Configurator_message" || failure == "-5000" {
+
+        let plist: [String: Any]
+        do {
+            plist = try LocalDevApplePlist.dictionary(result.data)
+        } catch {
+            let fmt = LocalDevApplePlist.format(result.data)
+            throw LocalDevStoreError.appleError("Đăng nhập nhận dữ liệu không hợp lệ (HTTP \(result.response.statusCode), format=\(fmt), \(result.data.count)B, pod=\(result.pod)).")
+        }
+
+        let failure = LocalDevApplePlist.string(plist["failureType"])
+        let message = LocalDevApplePlist.string(plist["customerMessage"])
+
+        if message == "MZFinance.BadLogin.Configurator_message" || failure == "-5000" {
+            if trimmedCode.isEmpty {
                 throw LocalDevStoreError.requires2FA
+            } else {
+                throw LocalDevStoreError.appleError("Mã 2FA hoặc mật khẩu bị Apple từ chối, vui lòng thử lại.")
             }
-            throw LocalDevStoreError.appleError(msg)
         }
-        let dsid: String?
-        if let s = plist["dsPersonId"] as? String {
-            dsid = s
-        } else if let n = plist["dsPersonId"] as? NSNumber {
-            dsid = n.stringValue
-        } else {
-            dsid = nil
+        if message.hasPrefix("AMD-Action:") {
+            throw LocalDevStoreError.appleError("Apple yêu cầu xác thực thiết bị SAP (\(message)).")
         }
-        guard let validDsid = dsid, let token = plist["passwordToken"] as? String else {
-            throw LocalDevStoreError.invalidResponse
+        if !failure.isEmpty {
+            throw LocalDevStoreError.appleError(message.isEmpty ? "Mã lỗi \(failure)" : "\(message) (\(failure))")
         }
-        return (validDsid, token, storeFront)
+
+        var dsid = LocalDevApplePlist.string(plist["dsPersonId"])
+        if dsid.isEmpty,
+           let h = result.response.value(forHTTPHeaderField: "X-Dsid")?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !h.isEmpty {
+            dsid = h
+        }
+        if dsid.isEmpty {
+            for part in result.cookie.split(separator: ";") {
+                let kv = part.trimmingCharacters(in: .whitespaces)
+                for prefix in ["mz_at0-", "mz_at_ssl-"] where kv.hasPrefix(prefix) {
+                    if let eq = kv.firstIndex(of: "=") {
+                        let candidate = String(kv[kv.index(kv.startIndex, offsetBy: prefix.count)..<eq])
+                        if !candidate.isEmpty, candidate.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                            dsid = candidate
+                            break
+                        }
+                    }
+                }
+                if !dsid.isEmpty { break }
+            }
+        }
+
+        let token = LocalDevApplePlist.string(plist["passwordToken"])
+        guard !dsid.isEmpty, !token.isEmpty else {
+            let reason = message.isEmpty ? "Apple không trả về phiên đăng nhập hợp lệ." : message
+            throw LocalDevStoreError.appleError(reason)
+        }
+
+        let storeFront = result.response.value(forHTTPHeaderField: "X-Set-Apple-Store-Front")?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            ?? result.response.value(forHTTPHeaderField: "X-Apple-Request-Store-Front")?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            ?? ""
+
+        let accountInfo = plist["accountInfo"] as? [String: Any] ?? [:]
+        let reportedID = LocalDevApplePlist.string(accountInfo["appleId"])
+        let address = accountInfo["address"] as? [String: Any] ?? [:]
+        let fullName = [LocalDevApplePlist.string(address["firstName"]), LocalDevApplePlist.string(address["lastName"])]
+            .filter { !$0.isEmpty }.joined(separator: " ")
+
+        return AuthSession(
+            appleID: reportedID.isEmpty ? email : reportedID,
+            displayName: fullName.isEmpty ? email : fullName,
+            dsid: dsid,
+            token: token,
+            storeFront: storeFront,
+            pod: result.pod,
+            cookie: result.cookie
+        )
     }
 
-    private func fetchDownloadInfo(dsid: String, token: String, storeFront: String?) async throws -> (url: URL, sinfs: [[String: Any]], metadata: [String: Any]) {
-        let url = URL(string: "https://p25-buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/volumeStoreDownloadProduct?guid=\(deviceGUID)")!
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/x-apple-plist", forHTTPHeaderField: "Content-Type")
-        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        req.setValue(dsid, forHTTPHeaderField: "iCloud-DSID")
-        req.setValue(dsid, forHTTPHeaderField: "X-Dsid")
-        req.setValue(token, forHTTPHeaderField: "X-Token")
-        if let sf = storeFront { req.setValue(sf, forHTTPHeaderField: "X-Apple-Store-Front") }
+    private func fetchDownloadInfo(auth: AuthSession) async throws -> (url: URL, sinfs: [Data], metadata: [String: Any]) {
+        let host = auth.pod.isEmpty ? "p25-buy.itunes.apple.com" : "p\(auth.pod)-buy.itunes.apple.com"
+        let endpoints: [(url: String, versionKey: String)] = [
+            ("https://\(host)/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct?guid=\(deviceGUID)", "externalVersionId"),
+            ("https://\(host)/WebObjects/MZBuy.woa/wa/volumeStoreDownloadProduct?guid=\(deviceGUID)", "externalVersionId"),
+            ("https://downloaddispatch.itunes.apple.com/up/backgroundUpdateProduct?guid=\(deviceGUID)", "appExtVrsId")
+        ]
 
-        var body: [String: Any] = ["creditDisplay": "", "guid": deviceGUID, "salableAdamId": targetAppID]
-        if let versionID = targetVersionID { body["externalVersionId"] = versionID }
-        req.httpBody = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
+        var headers: [String: String] = [
+            "Content-Type": "application/x-www-form-urlencoded",
+            "iCloud-DSID": auth.dsid,
+            "X-Dsid": auth.dsid,
+            "X-Token": auth.token
+        ]
+        if !auth.storeFront.isEmpty {
+            headers["X-Apple-Store-Front"] = auth.storeFront
+        }
 
-        let (data, _) = try await asyncData(for: req)
-        guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-            throw LocalDevStoreError.invalidResponse
+        var lastError: Error = LocalDevStoreError.invalidResponse
+
+        for ep in endpoints {
+            guard let url = URL(string: ep.url) else { continue }
+            var bodyDict: [String: Any] = [
+                "creditDisplay": "",
+                "guid": deviceGUID,
+                "salableAdamId": targetAppID,
+                "serialNumber": "0"
+            ]
+            if let versionID = targetVersionID, !versionID.isEmpty {
+                bodyDict[ep.versionKey] = versionID
+            }
+            let bodyData = try PropertyListSerialization.data(fromPropertyList: bodyDict, format: .xml, options: 0)
+
+            let result = try await postWithRedirects(
+                url: url,
+                body: bodyData,
+                headers: headers,
+                initialCookie: auth.cookie,
+                initialPod: auth.pod
+            )
+
+            guard let plist = try? LocalDevApplePlist.dictionary(result.data) else {
+                let fmt = LocalDevApplePlist.format(result.data)
+                lastError = LocalDevStoreError.appleError("Tải thông tin app lỗi định dạng (HTTP \(result.response.statusCode), format=\(fmt), \(result.data.count)B).")
+                continue
+            }
+
+            let failure = LocalDevApplePlist.string(plist["failureType"])
+            let message = LocalDevApplePlist.string(plist["customerMessage"])
+            if !failure.isEmpty {
+                lastError = LocalDevStoreError.appleError(message.isEmpty ? "Mã lỗi tải \(failure)" : "\(message) (\(failure))")
+                if failure == "9610" {
+                    throw LocalDevStoreError.appleError("Tài khoản Apple ID này chưa từng tải ứng dụng này trên App Store (9610).")
+                }
+                continue
+            }
+
+            guard let list = plist["songList"] as? [[String: Any]],
+                  let item = list.first,
+                  let urlStr = item["URL"] as? String,
+                  let dlURL = URL(string: urlStr),
+                  let rawSinfs = item["sinfs"] as? [[String: Any]],
+                  let rawMetadata = item["metadata"] as? [String: Any] else {
+                lastError = LocalDevStoreError.appleError("Apple không trả về link tải IPA cho phiên bản này.")
+                continue
+            }
+
+            var sinfBlobs: [Data] = []
+            for entry in rawSinfs {
+                if let d = entry["sinf"] as? Data, !d.isEmpty {
+                    sinfBlobs.append(d)
+                } else if let s = entry["sinf"] as? String,
+                          let d = Data(base64Encoded: s, options: .ignoreUnknownCharacters), !d.isEmpty {
+                    sinfBlobs.append(d)
+                }
+            }
+            guard !sinfBlobs.isEmpty else {
+                lastError = LocalDevStoreError.appleError("Không nhận được khóa bản quyền SINF từ Apple.")
+                continue
+            }
+
+            let purchaseDate = (item["purchaseDate"] as? Date) ?? Date()
+            let enrichedMetadata = enrichPurchaseMetadata(rawMetadata, auth: auth, purchaseDate: purchaseDate)
+            return (dlURL, sinfBlobs, enrichedMetadata)
         }
-        if let failure = plist["failureType"] as? String, !failure.isEmpty {
-            throw LocalDevStoreError.appleError((plist["customerMessage"] as? String) ?? failure)
+
+        throw lastError
+    }
+
+    private func enrichPurchaseMetadata(_ source: [String: Any], auth: AuthSession, purchaseDate: Date) -> [String: Any] {
+        var metadata = source
+        let dsidNum = UInt64(auth.dsid).map(NSNumber.init(value:)) ?? NSNumber(value: 0)
+        var info: [String: Any] = [
+            "AppleID": auth.appleID,
+            "UserName": auth.appleID,
+            "DSPersonID": dsidNum,
+            "DownloaderID": dsidNum,
+            "PurchaserID": dsidNum,
+            "FamilyID": NSNumber(value: 0)
+        ]
+        if auth.displayName != auth.appleID {
+            let parts = auth.displayName.split(separator: " ", maxSplits: 1).map(String.init)
+            if let first = parts.first { info["FirstName"] = first }
+            if parts.count > 1 { info["LastName"] = parts[1] }
         }
-        guard let list = plist["songList"] as? [[String: Any]],
-              let item = list.first,
-              let urlStr = item["URL"] as? String,
-              let dlURL = URL(string: urlStr),
-              let sinfs = item["sinfs"] as? [[String: Any]],
-              let metadata = item["metadata"] as? [String: Any] else {
-            throw LocalDevStoreError.invalidResponse
+        if !auth.storeFront.isEmpty { info["AccountStoreFront"] = auth.storeFront }
+
+        let iso = ISO8601DateFormatter()
+        metadata["com.apple.iTunesStore.downloadInfo"] = [
+            "accountInfo": info,
+            "purchaseDate": iso.string(from: purchaseDate)
+        ]
+        metadata["appleId"] = auth.appleID
+        metadata["apple-id"] = auth.appleID
+        metadata["userName"] = auth.appleID
+        if dsidNum.uint64Value > 0 {
+            metadata["DSPersonID"] = dsidNum
+            metadata["downloader-id"] = dsidNum
+            metadata["purchaser-id"] = dsidNum
         }
-        return (dlURL, sinfs, metadata)
+        if let currentItem = metadata["itemId"] as? String, let num = UInt64(currentItem) {
+            metadata["itemId"] = NSNumber(value: num)
+        } else if metadata["itemId"] == nil, let num = UInt64(targetAppID) {
+            metadata["itemId"] = NSNumber(value: num)
+        }
+        if metadata["purchaseDate"] == nil {
+            metadata["purchaseDate"] = purchaseDate
+        }
+        return metadata
     }
 }
 
@@ -4380,7 +4734,7 @@ private enum LocalDevZipInjector {
         d.append(UInt8((v >> 24) & 0xFF))
     }
 
-    static func inject(into ipaURL: URL, sinfs: [[String: Any]], metadata: [String: Any]) throws {
+    static func inject(into ipaURL: URL, sinfs: [Data], metadata: [String: Any]) throws {
         let data = try Data(contentsOf: ipaURL)
         guard data.count >= 22 else { throw LocalDevStoreError.zipError("File IPA không hợp lệ.") }
 
@@ -4435,13 +4789,10 @@ private enum LocalDevZipInjector {
         if !existingNames.contains("iTunesMetadata.plist") {
             toAppend.append(("iTunesMetadata.plist", metadataData))
         }
-        for (i, relPath) in sinfPaths.enumerated() {
-            let matched = sinfs.first(where: { ($0["id"] as? Int) == i }) ?? (i < sinfs.count ? sinfs[i] : nil)
-            if let sinfData = matched?["sinf"] as? Data {
-                let fullPath = appPrefix + relPath
-                if !existingNames.contains(fullPath) {
-                    toAppend.append((fullPath, sinfData))
-                }
+        for (i, relPath) in sinfPaths.enumerated() where i < sinfs.count {
+            let fullPath = appPrefix + relPath
+            if !existingNames.contains(fullPath) {
+                toAppend.append((fullPath, sinfs[i]))
             }
         }
 
