@@ -4477,7 +4477,16 @@ private enum IPASinfPatcher {
         }
     }
     
-    static func patchInPlace(ipaURL: URL, sinfs: [OldVPNSinfItem], metadataPlistData: Data) throws {
+    struct PatchResult: Sendable {
+        let sinfPaths: [String]
+        let hasMetadata: Bool
+    }
+    
+    static func patchInPlace(ipaURL: URL, sinfs: [OldVPNSinfItem], metadataPlistData: Data) throws -> PatchResult {
+        guard !sinfs.isEmpty else {
+            throw NSError(domain: "IPASinfPatcher", code: 10, userInfo: [NSLocalizedDescriptionKey: "Không nhận được dữ liệu SINF từ Apple nên không thể mở app sau khi cài."])
+        }
+        
         let handle = try FileHandle(forUpdating: ipaURL)
         defer { try? handle.close() }
         
@@ -4514,8 +4523,6 @@ private enum IPASinfPatcher {
         var entries: [ZipEntryMeta] = []
         var cursor = 0
         var appDir: String?
-        var manifestEntry: ZipEntryMeta?
-        var infoPlistEntry: ZipEntryMeta?
         
         while cursor + 46 <= cdBytes.count {
             guard u32(cdBytes, at: cursor) == 0x02014B50 else { break }
@@ -4535,14 +4542,13 @@ private enum IPASinfPatcher {
             let meta = ZipEntryMeta(name: name, method: method, compSize: compSize, uncompSize: uncompSize, localHeaderOffset: localOffset, rawCDBytes: rawCD)
             entries.append(meta)
             
-            if appDir == nil, name.hasPrefix("Payload/"), let appRange = name.range(of: ".app/") {
-                appDir = String(name[..<appRange.upperBound])
-            }
-            if let dir = appDir {
-                if name == dir + "SC_Info/Manifest.plist" {
-                    manifestEntry = meta
-                } else if name == dir + "Info.plist" {
-                    infoPlistEntry = meta
+            if appDir == nil, name.hasPrefix("Payload/") {
+                let afterPayload = name.dropFirst("Payload/".count)
+                if let slashIdx = afterPayload.firstIndex(of: "/") {
+                    let topFolder = String(afterPayload[..<slashIdx])
+                    if topFolder.hasSuffix(".app") {
+                        appDir = "Payload/" + topFolder + "/"
+                    }
                 }
             }
             cursor += entryTotalLen
@@ -4552,29 +4558,84 @@ private enum IPASinfPatcher {
             throw NSError(domain: "IPASinfPatcher", code: 9, userInfo: [NSLocalizedDescriptionKey: "Không tìm thấy thư mục Payload/*.app trong IPA."])
         }
         
-        var filesToAppend: [(String, Data)] = []
+        let manifestEntry = entries.first { $0.name == resolvedAppDir + "SC_Info/Manifest.plist" }
+        let infoPlistEntry = entries.first { $0.name == resolvedAppDir + "Info.plist" }
         
+        func decodeSinf(_ item: OldVPNSinfItem) -> Data? {
+            let clean = item.sinfBase64.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty, let d = Data(base64Encoded: clean, options: .ignoreUnknownCharacters), !d.isEmpty else {
+                return nil
+            }
+            return d
+        }
+        
+        func resolveSinfData(forIndex idx: Int) -> Data? {
+            if let byId = sinfs.first(where: { $0.id == idx }), let d = decodeSinf(byId) {
+                return d
+            }
+            if idx < sinfs.count, let d = decodeSinf(sinfs[idx]) {
+                return d
+            }
+            if sinfs.count == 1, let first = sinfs.first {
+                return decodeSinf(first)
+            }
+            return nil
+        }
+        
+        func resolveSinfZipPath(_ rawPath: String) -> String {
+            let clean = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if clean.contains("/") {
+                return resolvedAppDir + clean
+            }
+            return resolvedAppDir + "SC_Info/" + clean
+        }
+        
+        var filesToAppend: [(String, Data)] = []
+        var injectedSinfPaths: [String] = []
         var sinfPaths: [String] = []
-        if let manifestEntry,
-           let manifestData = try? extractEntryData(handle: handle, entry: manifestEntry),
-           let plistObj = try? PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any],
-           let paths = plistObj["SinfPaths"] as? [String] {
-            sinfPaths = paths
+        var replicationPaths: [String] = []
+        
+        if let manifestEntry {
+            let manifestData = try extractEntryData(handle: handle, entry: manifestEntry)
+            if let plistObj = try PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any] {
+                if let paths = plistObj["SinfPaths"] as? [String] {
+                    sinfPaths = paths
+                }
+                if let repPaths = plistObj["SinfReplicationPaths"] as? [String] {
+                    replicationPaths = repPaths
+                }
+            }
         }
         
         if !sinfPaths.isEmpty {
             for (idx, path) in sinfPaths.enumerated() {
-                guard idx < sinfs.count, let sinfData = Data(base64Encoded: sinfs[idx].sinfBase64) else { continue }
-                let fullPath = path.hasPrefix("SC_Info/") ? (resolvedAppDir + path) : (resolvedAppDir + "SC_Info/" + path)
+                guard let sinfData = resolveSinfData(forIndex: idx) else { continue }
+                let fullPath = resolveSinfZipPath(path)
                 filesToAppend.append((fullPath, sinfData))
+                injectedSinfPaths.append(fullPath)
             }
-        } else if let firstSinf = sinfs.first,
-                  let sinfData = Data(base64Encoded: firstSinf.sinfBase64),
-                  let infoPlistEntry,
-                  let infoData = try? extractEntryData(handle: handle, entry: infoPlistEntry),
-                  let infoObj = try? PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
-                  let executable = infoObj["CFBundleExecutable"] as? String {
-            filesToAppend.append((resolvedAppDir + "SC_Info/" + executable + ".sinf", sinfData))
+            if !replicationPaths.isEmpty, let firstData = resolveSinfData(forIndex: 0) {
+                for repPath in replicationPaths {
+                    let fullPath = resolveSinfZipPath(repPath)
+                    if !injectedSinfPaths.contains(fullPath) {
+                        filesToAppend.append((fullPath, firstData))
+                        injectedSinfPaths.append(fullPath)
+                    }
+                }
+            }
+        } else if let sinfData = resolveSinfData(forIndex: 0),
+                  let infoPlistEntry {
+            let infoData = try extractEntryData(handle: handle, entry: infoPlistEntry)
+            if let infoObj = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
+               let executable = infoObj["CFBundleExecutable"] as? String {
+                let fullPath = resolvedAppDir + "SC_Info/" + executable + ".sinf"
+                filesToAppend.append((fullPath, sinfData))
+                injectedSinfPaths.append(fullPath)
+            }
+        }
+        
+        guard !injectedSinfPaths.isEmpty else {
+            throw NSError(domain: "IPASinfPatcher", code: 11, userInfo: [NSLocalizedDescriptionKey: "Giải mã/nhúng SINF thất bại (0 tệp SINF được ghi vào IPA)."])
         }
         
         if !metadataPlistData.isEmpty {
@@ -4608,7 +4669,7 @@ private enum IPASinfPatcher {
             appendU16(&lfh, 0)
             appendU16(&lfh, 0)
             appendU16(&lfh, 0)
-            appendU16(&lfh, 0)
+            appendU16(&lfh, 0x0021)
             appendU32(&lfh, crc)
             appendU32(&lfh, size)
             appendU32(&lfh, size)
@@ -4622,12 +4683,12 @@ private enum IPASinfPatcher {
             
             var cdh = Data()
             appendU32(&cdh, 0x02014B50)
+            appendU16(&cdh, 0x0314)
             appendU16(&cdh, 20)
-            appendU16(&cdh, 20)
             appendU16(&cdh, 0)
             appendU16(&cdh, 0)
             appendU16(&cdh, 0)
-            appendU16(&cdh, 0)
+            appendU16(&cdh, 0x0021)
             appendU32(&cdh, crc)
             appendU32(&cdh, size)
             appendU32(&cdh, size)
@@ -4636,7 +4697,7 @@ private enum IPASinfPatcher {
             appendU16(&cdh, 0)
             appendU16(&cdh, 0)
             appendU16(&cdh, 0)
-            appendU32(&cdh, 0)
+            appendU32(&cdh, 0x81A40000)
             appendU32(&cdh, localOffset)
             cdh.append(nameBytes)
             
@@ -4662,6 +4723,8 @@ private enum IPASinfPatcher {
         
         try handle.write(contentsOf: eocd)
         try handle.synchronize()
+        
+        return PatchResult(sinfPaths: injectedSinfPaths, hasMetadata: !metadataPlistData.isEmpty)
     }
 }
 
@@ -5238,16 +5301,16 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
                 }
                 _ = try await downloader.download(from: cdnURL)
                 
-                self.updateProgress("Đang nhúng chứng chỉ SINF & iTunesMetadata.plist...", fraction: 0.90)
-                let metadataData = Data(base64Encoded: asset.metadataPlistBase64) ?? Data()
-                try await Task.detached(priority: .userInitiated) {
+                self.updateProgress("Đang nhúng \(asset.sinfs.count) tệp SINF & iTunesMetadata.plist...", fraction: 0.90)
+                let metadataData = Data(base64Encoded: asset.metadataPlistBase64, options: .ignoreUnknownCharacters) ?? Data()
+                let patchResult = try await Task.detached(priority: .userInitiated) {
                     try IPASinfPatcher.patchInPlace(ipaURL: localIPAURL, sinfs: asset.sinfs, metadataPlistData: metadataData)
                 }.value
                 
-                self.updateProgress("Đang khởi chạy máy chủ cục bộ cổng 48291...", fraction: 0.96)
+                self.updateProgress("Đã nhúng \(patchResult.sinfPaths.count) SINF\(patchResult.hasMetadata ? " + Metadata" : ""). Đang khởi chạy máy chủ cổng 48291...", fraction: 0.96)
                 LocalVPNIPAHTTPServer.shared.onDownloadCompleted = { [weak self] servedName in
                     if servedName.caseInsensitiveCompare(preset.localFileName) == .orderedSame {
-                        self?.updateProgress("iOS đã tải xong \(preset.title) \(preset.targetVersion)! Hãy ra Màn hình chính để mở ứng dụng.", fraction: 1.0)
+                        self?.updateProgress("iOS đã cài xong \(preset.title) \(preset.targetVersion) (đã nhúng \(patchResult.sinfPaths.count) SINF)! Ra Màn hình chính để mở.", fraction: 1.0)
                     }
                 }
                 try LocalVPNIPAHTTPServer.shared.serve(fileURL: localIPAURL, as: preset.localFileName)
@@ -5257,7 +5320,7 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
                     throw NSError(domain: "OldVPN", code: 21, userInfo: [NSLocalizedDescriptionKey: "Link itms-services không hợp lệ."])
                 }
                 
-                self.updateProgress("Bấm \"Cài đặt\" trên hộp thoại iOS và giữ ứng dụng mở vài giây để cài xong \(preset.title) \(preset.targetVersion).", fraction: 1.0)
+                self.updateProgress("Đã nhúng \(patchResult.sinfPaths.count) SINF\(patchResult.hasMetadata ? " + Metadata" : ""). Bấm \"Cài đặt\" trên hộp thoại iOS và giữ ứng dụng mở vài giây.", fraction: 1.0)
                 UIApplication.shared.open(itmsURL, options: [:], completionHandler: nil)
             } catch {
                 self.updateProgress("Lỗi: \(self.formatError(error))", isError: true)
@@ -5548,11 +5611,24 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
         }
       }
 
+      function bytesToBase64(bytes) {
+        let bin = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          const sub = bytes.slice(i, i + chunk);
+          bin += String.fromCharCode.apply(null, sub);
+        }
+        return btoa(bin);
+      }
+
       function serializePlistValue(v) {
         if (v === null || v === undefined) return "<string></string>";
         if (typeof v === "boolean") return v ? "<true/>" : "<false/>";
         if (typeof v === "number") {
           return Number.isInteger(v) ? `<integer>${v}</integer>` : `<real>${v}</real>`;
+        }
+        if (v && typeof v === "object" && v.type === "Buffer" && Array.isArray(v.data)) {
+          return `<data>${bytesToBase64(v.data)}</data>`;
         }
         if (Array.isArray(v)) {
           return `<array>${v.map(serializePlistValue).join("")}</array>`;
@@ -5646,9 +5722,16 @@ private final class OldVPNInstallerViewController: UIViewController, WKNavigatio
       function extractSinfBase64(item) {
         if (!item) return "";
         if (typeof item === "string") return item.replace(/\s+/g, "");
-        if (typeof item.sinf === "string") return item.sinf.replace(/\s+/g, "");
-        if (item.sinf && typeof item.sinf.data === "string") return item.sinf.data.replace(/\s+/g, "");
-        if (typeof item.sinfBase64 === "string") return item.sinfBase64.replace(/\s+/g, "");
+        const val = item.sinf !== undefined ? item.sinf : (item.sinfBase64 !== undefined ? item.sinfBase64 : item);
+        if (typeof val === "string") return val.replace(/\s+/g, "");
+        if (val && typeof val === "object") {
+          if (typeof val.data === "string") return val.data.replace(/\s+/g, "");
+          if (typeof val.base64 === "string") return val.base64.replace(/\s+/g, "");
+          if (typeof val.__data === "string") return val.__data.replace(/\s+/g, "");
+          if (Array.isArray(val.data)) return bytesToBase64(val.data);
+          if (val instanceof Uint8Array) return bytesToBase64(val);
+          if (Array.isArray(val)) return bytesToBase64(val);
+        }
         return "";
       }
 
