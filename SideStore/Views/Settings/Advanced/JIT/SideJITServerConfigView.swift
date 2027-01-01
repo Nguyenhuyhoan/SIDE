@@ -2141,8 +2141,7 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Tải VPN Cũ"
-        configureNavigationBar()
+        navigationController?.setNavigationBarHidden(true, animated: false)
         setupBackgroundGradient()
         setupHiddenWebEngine()
         setupUI()
@@ -2151,6 +2150,11 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
         let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
         tap.cancelsTouchesInView = false
         view.addGestureRecognizer(tap)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        navigationController?.setNavigationBarHidden(true, animated: animated)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -2171,21 +2175,6 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         updateDynamicColors()
-    }
-
-    private func configureNavigationBar() {
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(closeTapped))
-        if let navBar = navigationController?.navigationBar {
-            let appearance = UINavigationBarAppearance()
-            appearance.configureWithTransparentBackground()
-            appearance.titleTextAttributes = [
-                .foregroundColor: OldVPNTheme.textPrimary,
-                .font: OldVPNTheme.roundedFont(size: 17, weight: .bold)
-            ]
-            navBar.standardAppearance = appearance
-            navBar.scrollEdgeAppearance = appearance
-            navBar.tintColor = OldVPNTheme.blue
-        }
     }
 
     private func setupBackgroundGradient() {
@@ -2216,10 +2205,6 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
         for field in styledFields {
             field.layer.borderColor = OldVPNTheme.cg(OldVPNTheme.border, for: traitCollection)
         }
-    }
-
-    @objc private func closeTapped() {
-        dismiss(animated: true)
     }
 
     @objc private func dismissKeyboard() {
@@ -2352,7 +2337,7 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 10),
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 14),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 16),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -16),
             contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -32)
@@ -2367,9 +2352,9 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
 
         contentStack.addArrangedSubview(heroBannerView)
         contentStack.addArrangedSubview(accountSectionStack)
+        contentStack.addArrangedSubview(loginSectionStack)
         contentStack.addArrangedSubview(progressSectionStack)
         contentStack.addArrangedSubview(appsSectionStack)
-        contentStack.addArrangedSubview(loginSectionStack)
         contentStack.addArrangedSubview(storageFooterLabel)
     }
 
@@ -2535,7 +2520,7 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
         titleRow.spacing = 9
 
         let subLbl = UILabel()
-        subLbl.text = "Tải chính chủ App Store • Tự động lưu sẵn tệp IPA để cài lại 1 chạm"
+        subLbl.text = "Tải từ App Store bằng tài khoản Apple của bạn • Tự động lưu lại tệp IPA để cài lại"
         subLbl.font = UIFont.systemFont(ofSize: 12.8, weight: .semibold)
         subLbl.textColor = UIColor.white.withAlphaComponent(0.95)
         subLbl.textAlignment = .center
@@ -2627,12 +2612,6 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
 
         styleCard(loginCard)
 
-        let descLbl = UILabel()
-        descLbl.text = "Chỉ cần đăng nhập 1 lần để tải LocalDevVPN (1.3.0) và Egern (2.21.0). Phiên đăng nhập và tệp IPA tải về sẽ được lưu lại trên máy."
-        descLbl.font = UIFont.systemFont(ofSize: 13, weight: .medium)
-        descLbl.textColor = OldVPNTheme.textSecondary
-        descLbl.numberOfLines = 0
-
         styleTextField(emailField, placeholder: "Email hoặc SĐT Apple ID", icon: "envelope.fill")
         emailField.keyboardType = .emailAddress
         emailField.returnKeyType = .next
@@ -2668,7 +2647,7 @@ final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegat
         loginStatusLabel.numberOfLines = 0
         loginStatusLabel.isHidden = true
 
-        let stack = UIStackView(arrangedSubviews: [descLbl, emailField, passwordField, codeField, loginButton, resetLoginButton, loginStatusLabel])
+        let stack = UIStackView(arrangedSubviews: [emailField, passwordField, codeField, loginButton, resetLoginButton, loginStatusLabel])
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
         stack.spacing = 12
