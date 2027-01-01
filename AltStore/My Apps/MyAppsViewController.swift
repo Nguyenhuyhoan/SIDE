@@ -803,7 +803,7 @@ private extension MyAppsViewController {
         let localDevVPNBtn = UIButton(type: .system)
         localDevVPNBtn.translatesAutoresizingMaskIntoConstraints = false
         localDevVPNBtn.setImage(UIImage(systemName: "lock.shield.fill", withConfiguration: docIconCfg), for: .normal)
-        localDevVPNBtn.setTitle(" Cài LocalDevVPN", for: .normal)
+        localDevVPNBtn.setTitle(" Cài VPN Gốc", for: .normal)
         localDevVPNBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
         localDevVPNBtn.titleLabel?.adjustsFontSizeToFitWidth = true
         localDevVPNBtn.titleLabel?.minimumScaleFactor = 0.78
@@ -3990,26 +3990,72 @@ extension MyAppsViewController {
     }
 }
 
-// MARK: - LocalDevVPN OTA (itms-services) Installer
+// MARK: - App Store OTA (itms-services) Installer
+
+private struct AppStoreOTATarget: Sendable {
+    let displayName: String
+    let appID: String
+    let versionID: String?
+    let manifestURL: String
+    let ipaFileName: String
+
+    static let localDevVPN = AppStoreOTATarget(
+        displayName: "LocalDevVPN 1.3.0",
+        appID: "6755608044",
+        versionID: "888592485",
+        manifestURL: "https://ipaa.pages.dev/localdevvpn.plist",
+        ipaFileName: "LocalDevVPN.ipa"
+    )
+
+    static let egernVPN = AppStoreOTATarget(
+        displayName: "Egern VPN 2.21.0",
+        appID: "1616105820",
+        versionID: "894447625",
+        manifestURL: "https://ipaa.pages.dev/egern.plist",
+        ipaFileName: "Egern.ipa"
+    )
+
+    static let allTargets: [AppStoreOTATarget] = [.localDevVPN, .egernVPN]
+}
 
 extension MyAppsViewController {
     @objc func handleHeroLocalDevVPNTap(_ sender: UIButton) {
         self.animateButtonBounce(sender)
-        self.startLocalDevVPNInstall(email: nil, password: nil, twoFactorCode: nil)
+
+        let sheet = UIAlertController(
+            title: "Cài đặt VPN gốc (App Store)",
+            message: "Chọn ứng dụng muốn tải IPA gốc và cài đặt trực tiếp không cần VPN.",
+            preferredStyle: .actionSheet
+        )
+
+        for target in AppStoreOTATarget.allTargets {
+            sheet.addAction(UIAlertAction(title: target.displayName, style: .default) { [weak self] _ in
+                self?.startOTAInstall(target: target, email: nil, password: nil, twoFactorCode: nil)
+            })
+        }
+
+        sheet.addAction(UIAlertAction(title: "Hủy", style: .cancel))
+
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = sender
+            popover.sourceRect = sender.bounds
+        }
+
+        self.present(sheet, animated: true)
     }
 
-    private func startLocalDevVPNInstall(email: String?, password: String?, twoFactorCode: String?) {
+    private func startOTAInstall(target: AppStoreOTATarget, email: String?, password: String?, twoFactorCode: String?) {
         let resolvedEmail = email ?? Keychain.shared.appleIDEmailAddress
         let resolvedPassword = password ?? Keychain.shared.appleIDPassword
 
         guard let activeEmail = resolvedEmail, !activeEmail.isEmpty,
               let activePassword = resolvedPassword, !activePassword.isEmpty else {
-            self.promptLocalDevCredentials(defaultEmail: resolvedEmail)
+            self.promptLocalDevCredentials(for: target, defaultEmail: resolvedEmail)
             return
         }
 
         let loading = UIAlertController(
-            title: "LocalDevVPN",
+            title: target.displayName,
             message: "Đang tải IPA gốc từ App Store và chuẩn bị cài đặt...",
             preferredStyle: .alert
         )
@@ -4017,15 +4063,14 @@ extension MyAppsViewController {
 
         Task {
             do {
-                let ipaURL = try await LocalDevVPNStoreDownloader().downloadIPA(
+                let ipaURL = try await LocalDevVPNStoreDownloader(target: target).downloadIPA(
                     email: activeEmail,
                     password: activePassword,
                     twoFactorCode: twoFactorCode
                 )
                 try await LocalDevIPAServer.shared.start(serving: ipaURL, port: 48291)
 
-                let manifestURL = "https://ipaa.pages.dev/localdevvpn.plist"
-                guard let encoded = manifestURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                guard let encoded = target.manifestURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
                       let itmsURL = URL(string: "itms-services://?action=download-manifest&url=\(encoded)") else {
                     throw LocalDevStoreError.invalidResponse
                 }
@@ -4039,7 +4084,7 @@ extension MyAppsViewController {
                 await MainActor.run {
                     loading.dismiss(animated: true) {
                         self.promptLocalDev2FA { code in
-                            self.startLocalDevVPNInstall(email: activeEmail, password: activePassword, twoFactorCode: code)
+                            self.startOTAInstall(target: target, email: activeEmail, password: activePassword, twoFactorCode: code)
                         }
                     }
                 }
@@ -4047,12 +4092,12 @@ extension MyAppsViewController {
                 await MainActor.run {
                     loading.dismiss(animated: true) {
                         let alert = UIAlertController(
-                            title: "LocalDevVPN",
+                            title: target.displayName,
                             message: error.localizedDescription,
                             preferredStyle: .alert
                         )
                         alert.addAction(UIAlertAction(title: "Đổi Apple ID", style: .default) { _ in
-                            self.promptLocalDevCredentials(defaultEmail: activeEmail)
+                            self.promptLocalDevCredentials(for: target, defaultEmail: activeEmail)
                         })
                         alert.addAction(UIAlertAction(title: "OK", style: .cancel))
                         self.present(alert, animated: true)
@@ -4062,10 +4107,10 @@ extension MyAppsViewController {
         }
     }
 
-    private func promptLocalDevCredentials(defaultEmail: String?) {
+    private func promptLocalDevCredentials(for target: AppStoreOTATarget, defaultEmail: String?) {
         let alert = UIAlertController(
             title: "Đăng nhập Apple ID",
-            message: "Nhập Apple ID đã từng tải LocalDevVPN trên App Store.",
+            message: "Nhập Apple ID đã từng tải \(target.displayName) trên App Store.",
             preferredStyle: .alert
         )
         alert.addTextField { tf in
@@ -4084,7 +4129,7 @@ extension MyAppsViewController {
             let email = alert.textFields?[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let password = alert.textFields?[1].text ?? ""
             guard !email.isEmpty, !password.isEmpty else { return }
-            self.startLocalDevVPNInstall(email: email, password: password, twoFactorCode: nil)
+            self.startOTAInstall(target: target, email: email, password: password, twoFactorCode: nil)
         })
         self.present(alert, animated: true)
     }
@@ -4128,8 +4173,16 @@ private enum LocalDevStoreError: LocalizedError {
 }
 
 private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let targetAppID = "6755608044"
-    private let targetVersionID: String? = "888592485"
+    private let targetAppID: String
+    private let targetVersionID: String?
+    private let ipaFileName: String
+
+    init(target: AppStoreOTATarget) {
+        self.targetAppID = target.appID
+        self.targetVersionID = target.versionID
+        self.ipaFileName = target.ipaFileName
+        super.init()
+    }
 
     private let userAgent = "Configurator/2.15 (Macintosh; OS X 11.0.0; 16G29) AppleWebKit/2603.3.8"
     private lazy var session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
@@ -4201,7 +4254,7 @@ private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate
         let auth = try await authenticate(email: email, password: password, twoFactorCode: twoFactorCode)
         let info = try await fetchDownloadInfo(dsid: auth.dsid, token: auth.token, storeFront: auth.storeFront)
 
-        let destIPA = FileManager.default.temporaryDirectory.appendingPathComponent("LocalDevVPN.ipa")
+        let destIPA = FileManager.default.temporaryDirectory.appendingPathComponent(ipaFileName)
         try await asyncDownload(from: info.url, to: destIPA)
         try LocalDevZipInjector.inject(into: destIPA, sinfs: info.sinfs, metadata: info.metadata)
         return destIPA
@@ -4382,8 +4435,9 @@ private enum LocalDevZipInjector {
         if !existingNames.contains("iTunesMetadata.plist") {
             toAppend.append(("iTunesMetadata.plist", metadataData))
         }
-        for (i, relPath) in sinfPaths.enumerated() where i < sinfs.count {
-            if let sinfData = sinfs[i]["sinf"] as? Data {
+        for (i, relPath) in sinfPaths.enumerated() {
+            let matched = sinfs.first(where: { ($0["id"] as? Int) == i }) ?? (i < sinfs.count ? sinfs[i] : nil)
+            if let sinfData = matched?["sinf"] as? Data {
                 let fullPath = appPrefix + relPath
                 if !existingNames.contains(fullPath) {
                     toAppend.append((fullPath, sinfData))
