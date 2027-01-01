@@ -14,8 +14,11 @@ import CoreData
 import UniformTypeIdentifiers
 import SemanticVersion
 import ObjectiveC
-import Compression
+#if !os(tvOS)
+import WebKit
+#endif
 import Network
+import Compression
 
 import Nuke
 
@@ -212,7 +215,7 @@ class MyAppsViewController: UICollectionViewController
     private var heroSideloadSpinner: UIActivityIndicatorView?
     private var heroLiveContainerButton: UIButton?
     private var heroDoctorButton: UIButton?
-    private var heroLocalDevVPNButton: UIButton?
+    private var heroOldVPNButton: UIButton?
     private var floatingBackButton: UIButton?
     private let heroTopSpace: CGFloat = 136.0
     
@@ -789,39 +792,41 @@ private extension MyAppsViewController {
         doctorBtn.setTitle(" Bác Sĩ Hệ Thống", for: .normal)
         doctorBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
         doctorBtn.titleLabel?.adjustsFontSizeToFitWidth = true
-        doctorBtn.titleLabel?.minimumScaleFactor = 0.78
+        doctorBtn.titleLabel?.minimumScaleFactor = 0.8
         doctorBtn.tintColor = CSSTheme.pureWhite
         doctorBtn.setTitleColor(CSSTheme.pureWhite, for: .normal)
         doctorBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.20)
         doctorBtn.layer.cornerRadius = 13.5
         doctorBtn.layer.borderWidth = 1.0
         doctorBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.48).cgColor
-        doctorBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
+        doctorBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
         doctorBtn.addTarget(self, action: #selector(openSystemDiagnostic(_:)), for: .touchUpInside)
         self.heroDoctorButton = doctorBtn
         
-        let localDevVPNBtn = UIButton(type: .system)
-        localDevVPNBtn.translatesAutoresizingMaskIntoConstraints = false
-        localDevVPNBtn.setImage(UIImage(systemName: "lock.shield.fill", withConfiguration: docIconCfg), for: .normal)
-        localDevVPNBtn.setTitle(" Cài VPN Gốc", for: .normal)
-        localDevVPNBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
-        localDevVPNBtn.titleLabel?.adjustsFontSizeToFitWidth = true
-        localDevVPNBtn.titleLabel?.minimumScaleFactor = 0.78
-        localDevVPNBtn.tintColor = CSSTheme.pureWhite
-        localDevVPNBtn.setTitleColor(CSSTheme.pureWhite, for: .normal)
-        localDevVPNBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.20)
-        localDevVPNBtn.layer.cornerRadius = 13.5
-        localDevVPNBtn.layer.borderWidth = 1.0
-        localDevVPNBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.48).cgColor
-        localDevVPNBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
-        localDevVPNBtn.addTarget(self, action: #selector(handleHeroLocalDevVPNTap(_:)), for: .touchUpInside)
-        self.heroLocalDevVPNButton = localDevVPNBtn
+        let oldVPNBtn = UIButton(type: .system)
+        oldVPNBtn.translatesAutoresizingMaskIntoConstraints = false
+        let vpnIconCfg = UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+        oldVPNBtn.setImage(UIImage(systemName: "arrow.down.circle.fill", withConfiguration: vpnIconCfg), for: .normal)
+        oldVPNBtn.setTitle(" Tải VPN Cũ", for: .normal)
+        oldVPNBtn.titleLabel?.font = UIFont.systemFont(ofSize: 11.5, weight: .bold)
+        oldVPNBtn.titleLabel?.adjustsFontSizeToFitWidth = true
+        oldVPNBtn.titleLabel?.minimumScaleFactor = 0.8
+        oldVPNBtn.tintColor = CSSTheme.pureWhite
+        oldVPNBtn.setTitleColor(CSSTheme.pureWhite, for: .normal)
+        oldVPNBtn.backgroundColor = CSSTheme.pureWhite.withAlphaComponent(0.24)
+        oldVPNBtn.layer.cornerRadius = 13.5
+        oldVPNBtn.layer.borderWidth = 1.0
+        oldVPNBtn.layer.borderColor = CSSTheme.pureWhite.withAlphaComponent(0.55).cgColor
+        oldVPNBtn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+        oldVPNBtn.addTarget(self, action: #selector(openOldVPNInstaller(_:)), for: .touchUpInside)
+        self.heroOldVPNButton = oldVPNBtn
         
-        let heroActionStack = UIStackView(arrangedSubviews: [doctorBtn, localDevVPNBtn])
-        heroActionStack.translatesAutoresizingMaskIntoConstraints = false
-        heroActionStack.axis = .horizontal
-        heroActionStack.distribution = .fillEqually
-        heroActionStack.spacing = 8
+        let bottomButtonsStack = UIStackView(arrangedSubviews: [doctorBtn, oldVPNBtn])
+        bottomButtonsStack.translatesAutoresizingMaskIntoConstraints = false
+        bottomButtonsStack.axis = .horizontal
+        bottomButtonsStack.alignment = .fill
+        bottomButtonsStack.distribution = .fillEqually
+        bottomButtonsStack.spacing = 8
         
         self.refreshHeroBannerColors()
         
@@ -832,7 +837,7 @@ private extension MyAppsViewController {
         heroCard.addSubview(subLabel)
         heroCard.addSubview(addBtn)
         heroCard.addSubview(lcBtn)
-        heroCard.addSubview(heroActionStack)
+        heroCard.addSubview(bottomButtonsStack)
         heroCard.addSubview(self.sideloadingProgressView)
         headerContainer.addSubview(heroCard)
         self.collectionView.addSubview(headerContainer)
@@ -864,10 +869,10 @@ private extension MyAppsViewController {
             subLabel.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
             subLabel.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
             
-            heroActionStack.topAnchor.constraint(equalTo: subLabel.bottomAnchor, constant: 8),
-            heroActionStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
-            heroActionStack.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
-            heroActionStack.heightAnchor.constraint(equalToConstant: 27),
+            bottomButtonsStack.topAnchor.constraint(equalTo: subLabel.bottomAnchor, constant: 8),
+            bottomButtonsStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 10),
+            bottomButtonsStack.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -10),
+            bottomButtonsStack.heightAnchor.constraint(equalToConstant: 27),
             
             self.sideloadingProgressView.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 12),
             self.sideloadingProgressView.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
@@ -916,6 +921,18 @@ private extension MyAppsViewController {
             nav.modalPresentationStyle = .pageSheet
             self.present(nav, animated: true)
         }
+    }
+    
+    @objc func openOldVPNInstaller(_ sender: UIButton) {
+        animateButtonBounce(sender)
+        #if !os(tvOS)
+        let vc = OldVPNInstallerViewController()
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .pageSheet
+        self.present(nav, animated: true)
+        #else
+        ToastView(text: "Không hỗ trợ trên tvOS", detailText: nil).show(in: self)
+        #endif
     }
     
     @objc func handleHeroLiveContainerTap(_ sender: UIButton) {
@@ -1047,6 +1064,7 @@ private extension MyAppsViewController {
         
         let lowerTrimmed = trimmed.lowercased()
         
+        // Sử dụng danh sách teamIdentifiers đã được cache trên bộ nhớ, KHÔNG gọi CoreData ở đây
         for teamID in self.cachedTeamIdentifiers where !teamID.isEmpty {
             let suffix = "." + teamID.lowercased()
             if lowerTrimmed.hasSuffix(suffix) {
@@ -3989,1695 +4007,2018 @@ extension MyAppsViewController {
     }
 }
 
+#if !os(tvOS)
+// MARK: - Trình cài đặt VPN Cũ (LocalDevVPN 1.3.0 & Egern 2.21.0)
 
-private struct AppStoreOTATarget: Sendable {
-    let displayName: String
-    let appID: String
-    let versionID: String?
+private struct OldVPNPreset: Sendable {
+    let title: String
+    let bundleID: String
+    let targetVersion: String
     let manifestURL: String
-    let ipaFileName: String
-
-    static let localDevVPN = AppStoreOTATarget(
-        displayName: "LocalDevVPN 1.3.0",
-        appID: "6755608044",
-        versionID: "888592485",
-        manifestURL: "https://ipaa.pages.dev/localdevvpn.plist",
-        ipaFileName: "LocalDevVPN.ipa"
-    )
-
-    static let egernVPN = AppStoreOTATarget(
-        displayName: "Egern VPN 2.21.0",
-        appID: "1616105820",
-        versionID: "894447625",
-        manifestURL: "https://ipaa.pages.dev/egern.plist",
-        ipaFileName: "Egern.ipa"
-    )
-
-    static let allTargets: [AppStoreOTATarget] = [.localDevVPN, .egernVPN]
-}
-
-private struct LocalDevPendingAuth: Sendable {
-    let pod: String
-    let cookie: String
-    let storeFront: String
-    let resolvedAuthURL: URL?
-}
-
-extension MyAppsViewController {
-    @objc func handleHeroLocalDevVPNTap(_ sender: UIButton) {
-        self.animateButtonBounce(sender)
-
-        let activeAccount = LocalDevAuthCache.shared.currentEmail() ?? Keychain.shared.appleIDEmailAddress
-        let accountNote = activeAccount.map { "\nApple ID hiện tại: \($0)" } ?? ""
-
-        let sheet = UIAlertController(
-            title: "Cài đặt VPN gốc (App Store)",
-            message: "Chọn ứng dụng muốn tải IPA gốc và cài đặt trực tiếp không cần VPN.\(accountNote)",
-            preferredStyle: .actionSheet
+    let localFileName: String
+    let subtitle: String
+    
+    static let presets: [OldVPNPreset] = [
+        OldVPNPreset(
+            title: "LocalDevVPN",
+            bundleID: "com.jkcoxson.LocalDevVPN",
+            targetVersion: "1.3.0",
+            manifestURL: "https://ipaa.pages.dev/localdevvpn.plist",
+            localFileName: "LocalDevVPN.ipa",
+            subtitle: "Phiên bản 1.3.0 • com.jkcoxson.LocalDevVPN"
+        ),
+        OldVPNPreset(
+            title: "Egern",
+            bundleID: "com.bytecrossing.Egern",
+            targetVersion: "2.21.0",
+            manifestURL: "https://ipaa.pages.dev/egern.plist",
+            localFileName: "Egern.ipa",
+            subtitle: "Phiên bản 2.21.0 • com.bytecrossing.Egern"
         )
-
-        for target in AppStoreOTATarget.allTargets {
-            sheet.addAction(UIAlertAction(title: target.displayName, style: .default) { [weak self] _ in
-                self?.startOTAInstall(target: target, email: nil, password: nil, twoFactorCode: nil, pendingAuth: nil)
-            })
-        }
-
-        sheet.addAction(UIAlertAction(title: "Đổi Apple ID (App Store)", style: .default) { [weak self] _ in
-            self?.promptLocalDevCredentials(for: nil, defaultEmail: activeAccount)
-        })
-
-        sheet.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-
-        if let popover = sheet.popoverPresentationController {
-            popover.sourceView = sender
-            popover.sourceRect = sender.bounds
-        }
-
-        self.present(sheet, animated: true)
-    }
-
-    private func startOTAInstall(
-        target: AppStoreOTATarget,
-        email: String?,
-        password: String?,
-        twoFactorCode: String?,
-        pendingAuth: LocalDevPendingAuth?
-    ) {
-        let cachedCreds = LocalDevAuthCache.shared.currentCredentials()
-        let resolvedEmail = email ?? cachedCreds?.email ?? Keychain.shared.appleIDEmailAddress
-        let resolvedPassword = password ?? cachedCreds?.password ?? Keychain.shared.appleIDPassword
-
-        guard let activeEmail = resolvedEmail, !activeEmail.isEmpty,
-              let activePassword = resolvedPassword, !activePassword.isEmpty else {
-            self.promptLocalDevCredentials(for: target, defaultEmail: resolvedEmail)
-            return
-        }
-
-        let loading = UIAlertController(
-            title: target.displayName,
-            message: "Đang kết nối App Store...",
-            preferredStyle: .alert
-        )
-        self.present(loading, animated: true)
-
-        Task {
-            do {
-                let ipaURL = try await LocalDevVPNStoreDownloader(target: target).downloadIPA(
-                    email: activeEmail,
-                    password: activePassword,
-                    twoFactorCode: twoFactorCode,
-                    pendingAuth: pendingAuth,
-                    onStatus: { [weak loading] statusText in
-                        loading?.message = statusText
-                    }
-                )
-                await MainActor.run {
-                    loading.message = "Đang khởi động máy chủ cài đặt nội bộ..."
-                }
-                try await LocalDevIPAServer.shared.start(serving: ipaURL, port: 48291)
-
-                guard let encoded = target.manifestURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-                      let itmsURL = URL(string: "itms-services://?action=download-manifest&url=\(encoded)") else {
-                    throw LocalDevStoreError.invalidResponse
-                }
-
-                await MainActor.run {
-                    loading.dismiss(animated: true) {
-                        UIApplication.shared.open(itmsURL, options: [:], completionHandler: nil)
-                    }
-                }
-            } catch LocalDevStoreError.requires2FA(let pending) {
-                await MainActor.run {
-                    loading.dismiss(animated: true) {
-                        self.promptLocalDev2FA { code in
-                            self.startOTAInstall(
-                                target: target,
-                                email: activeEmail,
-                                password: activePassword,
-                                twoFactorCode: code,
-                                pendingAuth: pending
-                            )
-                        }
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    loading.dismiss(animated: true) {
-                        let alert = UIAlertController(
-                            title: target.displayName,
-                            message: error.localizedDescription,
-                            preferredStyle: .alert
-                        )
-                        alert.addAction(UIAlertAction(title: "Thử lại", style: .default) { _ in
-                            self.startOTAInstall(
-                                target: target,
-                                email: activeEmail,
-                                password: activePassword,
-                                twoFactorCode: nil,
-                                pendingAuth: nil
-                            )
-                        })
-                        alert.addAction(UIAlertAction(title: "Đổi Apple ID", style: .default) { _ in
-                            self.promptLocalDevCredentials(for: target, defaultEmail: activeEmail)
-                        })
-                        alert.addAction(UIAlertAction(title: "Đóng", style: .cancel))
-                        self.present(alert, animated: true)
-                    }
-                }
-            }
-        }
-    }
-
-    private func promptLocalDevCredentials(for target: AppStoreOTATarget?, defaultEmail: String?) {
-        let message: String
-        if let target {
-            message = "Nhập Apple ID để tải \(target.displayName) từ App Store."
-        } else {
-            message = "Nhập Apple ID App Store sẽ dùng để tải LocalDevVPN / Egern VPN."
-        }
-
-        let alert = UIAlertController(
-            title: "Đăng nhập Apple ID",
-            message: message,
-            preferredStyle: .alert
-        )
-        alert.addTextField { tf in
-            tf.placeholder = "Email Apple ID"
-            tf.text = defaultEmail
-            tf.keyboardType = .emailAddress
-            tf.autocapitalizationType = .none
-            tf.autocorrectionType = .no
-        }
-        alert.addTextField { tf in
-            tf.placeholder = "Mật khẩu"
-            tf.isSecureTextEntry = true
-        }
-        alert.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-        alert.addAction(UIAlertAction(title: target == nil ? "Lưu tài khoản" : "Tải & Cài đặt", style: .default) { _ in
-            let email = alert.textFields?[0].text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let password = alert.textFields?[1].text ?? ""
-            guard !email.isEmpty, !password.isEmpty else { return }
-            LocalDevAuthCache.shared.setCredentials(email: email, password: password)
-            if let target {
-                self.startOTAInstall(target: target, email: email, password: password, twoFactorCode: nil, pendingAuth: nil)
-            }
-        })
-        self.present(alert, animated: true)
-    }
-
-    private func promptLocalDev2FA(completion: @escaping (String) -> Void) {
-        let alert = UIAlertController(
-            title: "Nhập mã xác thực 2FA",
-            message: "Nhập mã 6 số Apple vừa gửi tới thiết bị tin cậy của bạn.",
-            preferredStyle: .alert
-        )
-        alert.addTextField { tf in
-            tf.placeholder = "000000"
-            tf.keyboardType = .numberPad
-        }
-        alert.addAction(UIAlertAction(title: "Hủy", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Xác nhận", style: .default) { _ in
-            if let code = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty {
-                completion(code)
-            }
-        })
-        self.present(alert, animated: true)
-    }
+    ]
 }
 
-private enum LocalDevStoreError: LocalizedError {
-    case requires2FA(LocalDevPendingAuth)
-    case sessionExpired(String)
-    case appleError(String)
-    case invalidResponse
-    case zipError(String)
-    case serverError(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .requires2FA: return "Yêu cầu mã xác thực 2FA."
-        case .sessionExpired(let msg): return "Phiên đăng nhập đã hết hạn: \(msg)"
-        case .appleError(let msg): return "Apple từ chối: \(msg)"
-        case .invalidResponse: return "Phản hồi từ máy chủ Apple không hợp lệ."
-        case .zipError(let msg): return "Lỗi đóng gói IPA: \(msg)"
-        case .serverError(let msg): return "Lỗi máy chủ nội bộ: \(msg)"
-        }
-    }
-}
-
-private enum LocalDevApplePlist {
-    static func dictionary(_ data: Data) throws -> [String: Any] {
-        guard !data.isEmpty else {
-            throw LocalDevStoreError.appleError("Máy chủ Apple trả về dữ liệu trống.")
-        }
-        if let value = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
-            return value
-        }
-        let delegate = Envelope()
-        let parser = XMLParser(data: data)
-        parser.shouldProcessNamespaces = true
-        parser.shouldResolveExternalEntities = false
-        parser.delegate = delegate
-        guard parser.parse(), let root = delegate.root else {
-            throw LocalDevStoreError.invalidResponse
-        }
-        var payload = [root]
-        for wrapper in ["Document", "Protocol"] {
-            if payload.count == 1, payload[0].name == wrapper {
-                payload = payload[0].children
-            }
-        }
-        let xml: String
-        if payload.count == 1, payload[0].name == "plist" {
-            xml = payload[0].xml
-        } else if payload.count == 1, payload[0].name == "dict" {
-            xml = "<plist version=\"1.0\">" + payload[0].xml + "</plist>"
-        } else if payload.first?.name == "key" {
-            xml = "<plist version=\"1.0\"><dict>" + payload.map(\.xml).joined() + "</dict></plist>"
-        } else {
-            throw LocalDevStoreError.invalidResponse
-        }
-        guard let dict = try? PropertyListSerialization.propertyList(from: Data(xml.utf8), format: nil) as? [String: Any] else {
-            throw LocalDevStoreError.invalidResponse
-        }
-        return dict
-    }
-
-    static func format(_ data: Data) -> String {
-        if data.isEmpty { return "empty" }
-        if data.starts(with: Data("bplist".utf8)) { return "binary-plist" }
-        let prefix = String(decoding: data.prefix(256), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if prefix.contains("<document") { return "apple-document" }
-        if prefix.contains("<html") || prefix.hasPrefix("<!doctype html") { return "html" }
-        if prefix.hasPrefix("<?xml") || prefix.hasPrefix("<plist") || prefix.hasPrefix("<dict") { return "xml" }
-        if prefix.hasPrefix("{") || prefix.hasPrefix("[") { return "json" }
-        return "other"
-    }
-
-    static func string(_ value: Any?) -> String {
-        if let s = value as? String { return s }
-        if let n = value as? NSNumber { return n.stringValue }
-        return ""
-    }
-
-    private final class Node {
-        let name: String
-        var text = ""
-        var children: [Node] = []
-        init(_ name: String) { self.name = name }
-        var xml: String {
-            let escaped = text
-                .replacingOccurrences(of: "&", with: "&amp;")
-                .replacingOccurrences(of: "<", with: "&lt;")
-                .replacingOccurrences(of: ">", with: "&gt;")
-            let opening = name == "plist" ? "<plist version=\"1.0\">" : "<\(name)>"
-            return opening + escaped + children.map(\.xml).joined() + "</\(name)>"
-        }
-    }
-
-    private final class Envelope: NSObject, XMLParserDelegate {
-        var root: Node?
-        var stack: [Node] = []
-        let allowed: Set<String> = ["Document", "Protocol", "plist", "dict", "array", "key", "string", "data", "integer", "real", "date", "true", "false"]
-        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
-            guard allowed.contains(elementName), stack.count < 64 else { parser.abortParsing(); return }
-            let node = Node(elementName)
-            if let parent = stack.last { parent.children.append(node) }
-            else if root == nil { root = node }
-            else { parser.abortParsing(); return }
-            stack.append(node)
-        }
-        func parser(_ parser: XMLParser, foundCharacters string: String) { stack.last?.text += string }
-        func parser(_ parser: XMLParser, foundCDATA CDATABlock: Data) {
-            if let text = String(data: CDATABlock, encoding: .utf8) { stack.last?.text += text }
-        }
-        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName: String?) {
-            _ = stack.popLast()
-        }
-    }
-}
-
-private struct LocalDevAuthSession: Sendable {
-    let appleID: String
-    let displayName: String
+private struct OldVPNAccount: Codable, Sendable {
+    let email: String
     let dsid: String
-    let token: String
+    let passwordToken: String
     let storeFront: String
     let pod: String
     let cookie: String
+    let name: String
 }
 
-private final class LocalDevAuthCache: @unchecked Sendable {
-    static let shared = LocalDevAuthCache()
-
-    private let lock = NSLock()
-    private var cachedSession: LocalDevAuthSession?
-    private var cachedEmail: String?
-    private var cachedPassword: String?
-
-    func setCredentials(email: String, password: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        if cachedEmail?.caseInsensitiveCompare(email) != .orderedSame {
-            cachedSession = nil
-        }
-        cachedEmail = email
-        cachedPassword = password
-    }
-
-    func currentCredentials() -> (email: String, password: String)? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let e = cachedEmail, !e.isEmpty, let p = cachedPassword, !p.isEmpty else { return nil }
-        return (e, p)
-    }
-
-    func currentEmail() -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return cachedEmail ?? cachedSession?.appleID
-    }
-
-    func getSession(for email: String) -> LocalDevAuthSession? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let session = cachedSession else { return nil }
-        if let savedEmail = cachedEmail, savedEmail.caseInsensitiveCompare(email) == .orderedSame {
-            return session
-        }
-        if session.appleID.caseInsensitiveCompare(email) == .orderedSame {
-            return session
-        }
-        return nil
-    }
-
-    func save(session: LocalDevAuthSession, email: String, password: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        cachedSession = session
-        cachedEmail = email
-        cachedPassword = password
-    }
-
-    func clearSession() {
-        lock.lock()
-        defer { lock.unlock() }
-        cachedSession = nil
-    }
+private struct OldVPNSinfItem: Codable, Sendable {
+    let id: Int
+    let sinfBase64: String
 }
 
-private final class LocalDevVPNStoreDownloader: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private struct BagEndpoints {
-        let authenticateURL: URL?
-        let volumeDownloadURL: URL?
-        let buyProductURL: URL?
+private struct OldVPNDownloadAsset: Codable, Sendable {
+    let downloadURL: String
+    let sinfs: [OldVPNSinfItem]
+    let metadataPlistBase64: String
+}
+
+private enum OldVPNStorage {
+    private static let accountKey = "oldvpn_apple_account_v1"
+    private static let guidKey = "oldvpn_device_guid_v1"
+    private static let proofPrefix = "oldvpn_store_proof_v1_"
+    
+    static func getDeviceGUID() -> String {
+        if let existing = UserDefaults.standard.string(forKey: guidKey), existing.count == 12 {
+            return existing
+        }
+        let hex = Array("0123456789ABCDEF")
+        let generated = String((0..<12).map { _ in hex[Int.random(in: 0..<hex.count)] })
+        UserDefaults.standard.set(generated, forKey: guidKey)
+        return generated
     }
-
-    private struct HTTPResult {
-        let data: Data
-        let response: HTTPURLResponse
-        let cookie: String
-        let pod: String
-        let storeFront: String
-        let finalURL: URL
+    
+    static func loadAccount() -> OldVPNAccount? {
+        guard let data = UserDefaults.standard.data(forKey: accountKey) else { return nil }
+        return try? JSONDecoder().decode(OldVPNAccount.self, from: data)
     }
-
-    private let targetDisplayName: String
-    private let targetAppID: String
-    private let targetVersionID: String?
-    private let ipaFileName: String
-
-    init(target: AppStoreOTATarget) {
-        self.targetDisplayName = target.displayName
-        self.targetAppID = target.appID
-        self.targetVersionID = target.versionID
-        self.ipaFileName = target.ipaFileName
-        super.init()
-    }
-
-    private let userAgent = "Configurator/2.21 (Macintosh; OS X 15.4; 24E248) AppleWebKit/0621.1.15.11.10"
-    private lazy var session: URLSession = {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.httpShouldSetCookies = false
-        cfg.httpCookieAcceptPolicy = .never
-        cfg.timeoutIntervalForRequest = 30
-        cfg.timeoutIntervalForResource = 120
-        return URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
-    }()
-
-    private var deviceGUID: String {
-        if let saved = UserDefaults.standard.string(forKey: "LocalDevVPN_StoreGUID"), saved.count == 12 {
-            return saved
-        }
-        let hex = (0..<6).map { _ in String(format: "%02X", UInt8.random(in: 0...255)) }.joined()
-        UserDefaults.standard.set(hex, forKey: "LocalDevVPN_StoreGUID")
-        return hex
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-
-    private func rawData(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        try await withCheckedThrowingContinuation { cont in
-            let task = self.session.dataTask(with: request) { data, response, error in
-                if let error = error {
-                    cont.resume(throwing: error)
-                } else if let data = data, let http = response as? HTTPURLResponse {
-                    cont.resume(returning: (data, http))
-                } else {
-                    cont.resume(throwing: LocalDevStoreError.invalidResponse)
-                }
-            }
-            task.resume()
-        }
-    }
-
-    private func normalizeURL(_ url: URL, ensureGUID: Bool) -> URL {
-        guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-        if comps.path == "/WebObjects/MZFinance.woa/wa/authenticate" {
-            comps.path = "/WebObjects/MZFinance.woa/wa/authenticate/"
-        }
-        if ensureGUID {
-            var items = comps.queryItems ?? []
-            if !items.contains(where: { $0.name.lowercased() == "guid" }) {
-                items.append(URLQueryItem(name: "guid", value: deviceGUID))
-                comps.queryItems = items
-            }
-        }
-        return comps.url ?? url
-    }
-
-    private func capturePod(from response: HTTPURLResponse, current: String) -> String {
-        if let p = response.value(forHTTPHeaderField: "pod")?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !p.isEmpty, p.allSatisfy({ $0.isASCII && $0.isNumber }) {
-            return p
-        }
-        for hostCandidate in [
-            response.value(forHTTPHeaderField: "Location").flatMap { URL(string: $0, relativeTo: response.url)?.host },
-            response.url?.host
-        ].compactMap({ $0?.lowercased() }) {
-            if hostCandidate.hasPrefix("p"), hostCandidate.hasSuffix("-buy.itunes.apple.com") {
-                let digits = String(hostCandidate.dropFirst().dropLast("-buy.itunes.apple.com".count))
-                if !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) {
-                    return digits
-                }
-            }
-        }
-        return current
-    }
-
-    private func captureStoreFront(from response: HTTPURLResponse, current: String) -> String {
-        if let sf = response.value(forHTTPHeaderField: "X-Set-Apple-Store-Front")?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !sf.isEmpty {
-            return sf
-        }
-        if let sf = response.value(forHTTPHeaderField: "X-Apple-Request-Store-Front")?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !sf.isEmpty {
-            return sf
-        }
-        return current
-    }
-
-    private func mergeCookies(_ existing: String, from response: HTTPURLResponse) -> String {
-        guard let url = response.url else { return existing }
-        var fields: [String: String] = [:]
-        for (k, v) in response.allHeaderFields { fields[String(describing: k)] = String(describing: v) }
-        let received = HTTPCookie.cookies(withResponseHeaderFields: fields, for: url)
-        guard !received.isEmpty else { return existing }
-
-        var names: [String] = []
-        var values: [String: String] = [:]
-        for part in existing.split(separator: ";") {
-            let pair = part.trimmingCharacters(in: .whitespaces)
-            guard let eq = pair.firstIndex(of: "="), eq != pair.startIndex else { continue }
-            let name = String(pair[..<eq])
-            if values[name] == nil { names.append(name) }
-            values[name] = String(pair[pair.index(after: eq)...])
-        }
-        let now = Date()
-        for c in received {
-            if c.value.isEmpty || (c.expiresDate.map { $0 <= now } ?? false) {
-                values[c.name] = nil
-                names.removeAll { $0 == c.name }
-            } else {
-                if values[c.name] == nil { names.append(c.name) }
-                values[c.name] = c.value
-            }
-        }
-        return names.compactMap { n in values[n].map { "\(n)=\($0)" } }.joined(separator: "; ")
-    }
-
-    private func postWithRedirects(
-        url initialURL: URL,
-        body: Data,
-        headers baseHeaders: [String: String],
-        initialCookie: String = "",
-        initialPod: String = "",
-        initialStoreFront: String = "",
-        ensureGUID: Bool = true
-    ) async throws -> HTTPResult {
-        var currentURL = normalizeURL(initialURL, ensureGUID: ensureGUID)
-        var cookie = initialCookie
-        var pod = initialPod
-        var storeFront = initialStoreFront
-
-        for _ in 0..<8 {
-            var req = URLRequest(url: currentURL)
-            req.httpMethod = "POST"
-            req.httpBody = body
-            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            req.setValue("*/*", forHTTPHeaderField: "Accept")
-            req.setValue("en-us", forHTTPHeaderField: "Accept-Language")
-            for (k, v) in baseHeaders where !v.isEmpty {
-                req.setValue(v, forHTTPHeaderField: k)
-            }
-            if !storeFront.isEmpty, req.value(forHTTPHeaderField: "X-Apple-Store-Front") == nil {
-                req.setValue(storeFront, forHTTPHeaderField: "X-Apple-Store-Front")
-            }
-            if !cookie.isEmpty {
-                req.setValue(cookie, forHTTPHeaderField: "Cookie")
-            }
-
-            let (data, http) = try await rawData(for: req)
-            cookie = mergeCookies(cookie, from: http)
-            pod = capturePod(from: http, current: pod)
-            storeFront = captureStoreFront(from: http, current: storeFront)
-
-            if [301, 302, 303, 307, 308].contains(http.statusCode),
-               let loc = http.value(forHTTPHeaderField: "Location"),
-               let next = URL(string: loc, relativeTo: currentURL)?.absoluteURL {
-                currentURL = normalizeURL(next, ensureGUID: ensureGUID)
-                continue
-            }
-            return HTTPResult(
-                data: data,
-                response: http,
-                cookie: cookie,
-                pod: pod,
-                storeFront: storeFront,
-                finalURL: currentURL
-            )
-        }
-        throw LocalDevStoreError.appleError("Quá nhiều lần chuyển hướng từ máy chủ Apple.")
-    }
-
-    private func postWithRetry(
-        url initialURL: URL,
-        body: Data,
-        headers baseHeaders: [String: String],
-        initialCookie: String = "",
-        initialPod: String = "",
-        initialStoreFront: String = "",
-        ensureGUID: Bool = true
-    ) async throws -> HTTPResult {
-        var result = try await postWithRedirects(
-            url: initialURL,
-            body: body,
-            headers: baseHeaders,
-            initialCookie: initialCookie,
-            initialPod: initialPod,
-            initialStoreFront: initialStoreFront,
-            ensureGUID: ensureGUID
-        )
-        let fmt = LocalDevApplePlist.format(result.data)
-        if result.response.statusCode == 204 || result.data.isEmpty || fmt == "html" {
-            try await Task.sleep(nanoseconds: 1_000_000_000)
-            result = try await postWithRedirects(
-                url: result.finalURL,
-                body: body,
-                headers: baseHeaders,
-                initialCookie: result.cookie,
-                initialPod: result.pod,
-                initialStoreFront: result.storeFront,
-                ensureGUID: ensureGUID
-            )
-        }
-        return result
-    }
-
-    private func fetchBagEndpoints() async -> BagEndpoints {
-        guard let url = URL(string: "https://init.itunes.apple.com/bag.xml?ix=6") else {
-            return BagEndpoints(authenticateURL: nil, volumeDownloadURL: nil, buyProductURL: nil)
-        }
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-        req.setValue("*/*", forHTTPHeaderField: "Accept")
-        req.setValue("en-us", forHTTPHeaderField: "Accept-Language")
-
-        guard let (data, http) = try? await rawData(for: req),
-              (200..<300).contains(http.statusCode),
-              let dict = try? LocalDevApplePlist.dictionary(data) else {
-            return BagEndpoints(authenticateURL: nil, volumeDownloadURL: nil, buyProductURL: nil)
-        }
-
-        let bag = (dict["urlBag"] as? [String: Any]) ?? dict
-        let authURL = (bag["authenticateAccount"] as? String).flatMap(URL.init(string:))
-        let volumeURL = (bag["volumeStoreDownloadProduct"] as? String).flatMap(URL.init(string:))
-        let buyURL = (bag["buyProduct"] as? String).flatMap(URL.init(string:))
-        return BagEndpoints(authenticateURL: authURL, volumeDownloadURL: volumeURL, buyProductURL: buyURL)
-    }
-
-    private func asyncDownload(from url: URL, to destination: URL) async throws {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            let dlSession = URLSession(configuration: .ephemeral)
-            var req = URLRequest(url: url)
-            req.setValue(self.userAgent, forHTTPHeaderField: "User-Agent")
-            let task = dlSession.downloadTask(with: req) { tempURL, response, error in
-                dlSession.finishTasksAndInvalidate()
-                if let error = error {
-                    cont.resume(throwing: error)
-                    return
-                }
-                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    cont.resume(throwing: LocalDevStoreError.appleError("Tải file IPA thất bại (HTTP \(http.statusCode))."))
-                    return
-                }
-                guard let tempURL = tempURL else {
-                    cont.resume(throwing: LocalDevStoreError.invalidResponse)
-                    return
-                }
-                do {
-                    try? FileManager.default.removeItem(at: destination)
-                    try FileManager.default.moveItem(at: tempURL, to: destination)
-                    cont.resume()
-                } catch {
-                    cont.resume(throwing: error)
-                }
-            }
-            task.resume()
-        }
-    }
-
-    func downloadIPA(
-        email: String,
-        password: String,
-        twoFactorCode: String?,
-        pendingAuth: LocalDevPendingAuth?,
-        onStatus: (@MainActor @Sendable (String) -> Void)? = nil
-    ) async throws -> URL {
-        defer { session.finishTasksAndInvalidate() }
-
-        let bag = await fetchBagEndpoints()
-
-        let info: (url: URL, sinfs: [Data], metadata: [String: Any])
-        if twoFactorCode == nil, pendingAuth == nil, let cached = LocalDevAuthCache.shared.getSession(for: email) {
-            await onStatus?("Đang lấy liên kết tải IPA từ phiên đã đăng nhập...")
-            do {
-                info = try await fetchDownloadInfo(auth: cached, bag: bag, onStatus: onStatus)
-            } catch LocalDevStoreError.sessionExpired {
-                LocalDevAuthCache.shared.clearSession()
-                await onStatus?("Phiên cũ hết hạn, đang đăng nhập lại Apple ID...")
-                let freshAuth = try await authenticate(
-                    email: email,
-                    password: password,
-                    twoFactorCode: nil,
-                    pendingAuth: nil,
-                    bag: bag
-                )
-                LocalDevAuthCache.shared.save(session: freshAuth, email: email, password: password)
-                await onStatus?("Đang lấy liên kết tải IPA từ App Store...")
-                info = try await fetchDownloadInfo(auth: freshAuth, bag: bag, onStatus: onStatus)
-            }
+    
+    static func saveAccount(_ account: OldVPNAccount?) {
+        if let account, let data = try? JSONEncoder().encode(account) {
+            UserDefaults.standard.set(data, forKey: accountKey)
         } else {
-            await onStatus?(twoFactorCode == nil ? "Đang đăng nhập Apple ID..." : "Đang xác thực mã 2FA...")
-            let auth = try await authenticate(
-                email: email,
-                password: password,
-                twoFactorCode: twoFactorCode,
-                pendingAuth: pendingAuth,
-                bag: bag
-            )
-            LocalDevAuthCache.shared.save(session: auth, email: email, password: password)
-            await onStatus?("Đang lấy liên kết tải IPA từ App Store...")
-            info = try await fetchDownloadInfo(auth: auth, bag: bag, onStatus: onStatus)
+            UserDefaults.standard.removeObject(forKey: accountKey)
         }
-
-        await onStatus?("Đang tải tệp \(targetDisplayName) từ máy chủ Apple...")
-        let destIPA = FileManager.default.temporaryDirectory.appendingPathComponent(ipaFileName)
-        try await asyncDownload(from: info.url, to: destIPA)
-
-        await onStatus?("Đang đóng gói bản quyền SINF vào tệp IPA...")
-        try LocalDevZipInjector.inject(into: destIPA, sinfs: info.sinfs, metadata: info.metadata)
-        return destIPA
     }
-
-    private func buildAuthCandidates(pendingAuth: LocalDevPendingAuth?, bag: BagEndpoints) -> [URL] {
-        var raw: [URL] = []
-
-        if let pending = pendingAuth {
-            if let resolved = pending.resolvedAuthURL {
-                raw.append(normalizeURL(resolved, ensureGUID: true))
-            }
-            if !pending.pod.isEmpty,
-               let podURL = URL(string: "https://p\(pending.pod)-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/?guid=\(deviceGUID)") {
-                raw.append(podURL)
-            }
-        }
-
-        let legacyHosts = [
-            "https://p25-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/?guid=\(deviceGUID)",
-            "https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/?guid=\(deviceGUID)",
-            "https://p71-buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/?guid=\(deviceGUID)"
-        ]
-        for s in legacyHosts {
-            if let u = URL(string: s) { raw.append(u) }
-        }
-
-        if let bagAuth = bag.authenticateURL {
-            raw.append(normalizeURL(bagAuth, ensureGUID: true))
-        }
-
-        var seen = Set<String>()
-        return raw.filter { seen.insert($0.absoluteString).inserted }
+    
+    static func loadStoreProofJSON(guid: String) -> String {
+        return UserDefaults.standard.string(forKey: proofPrefix + guid) ?? #"{"files":{}}"#
     }
-
-    private func extractDSID(from plist: [String: Any], response: HTTPURLResponse, cookie: String) -> String {
-        let fromPlist = LocalDevApplePlist.string(plist["dsPersonId"])
-        if !fromPlist.isEmpty { return fromPlist }
-
-        if let h = response.value(forHTTPHeaderField: "X-Dsid")?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !h.isEmpty {
-            return h
-        }
-
-        for part in cookie.split(separator: ";") {
-            let kv = part.trimmingCharacters(in: .whitespaces)
-            for prefix in ["mz_at0-", "mz_at_ssl-"] where kv.hasPrefix(prefix) {
-                if let eq = kv.firstIndex(of: "=") {
-                    let candidate = String(kv[kv.index(kv.startIndex, offsetBy: prefix.count)..<eq])
-                    if !candidate.isEmpty, candidate.allSatisfy({ $0.isASCII && $0.isNumber }) {
-                        return candidate
-                    }
-                }
-            }
-        }
-        return ""
-    }
-
-    private func isTwoFactorChallenge(failure: String, message: String, plist: [String: Any]) -> Bool {
-        if message == "MZFinance.BadLogin.Configurator_message" { return true }
-        if failure == "-5000" || failure == "5000" || failure == "5002" { return true }
-        let lower = message.lowercased()
-        if lower.contains("verification code") || lower.contains("two-factor") || lower.contains("xác minh") {
-            return true
-        }
-        if plist["dialog"] != nil && LocalDevApplePlist.string(plist["passwordToken"]).isEmpty && failure.isEmpty {
-            return true
-        }
-        return false
-    }
-
-    private func authenticate(
-        email: String,
-        password: String,
-        twoFactorCode: String?,
-        pendingAuth: LocalDevPendingAuth?,
-        bag: BagEndpoints
-    ) async throws -> LocalDevAuthSession {
-        let trimmedCode = (twoFactorCode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let bodyDict: [String: Any] = [
-            "appleId": email,
-            "attempt": trimmedCode.isEmpty ? "1" : "2",
-            "createSession": "true",
-            "guid": deviceGUID,
-            "password": trimmedCode.isEmpty ? password : (password + trimmedCode),
-            "rmp": "0",
-            "why": "signIn"
-        ]
-        let bodyData = try PropertyListSerialization.data(fromPropertyList: bodyDict, format: .xml, options: 0)
-
-        let candidates = buildAuthCandidates(pendingAuth: pendingAuth, bag: bag)
-        var lastError: Error = LocalDevStoreError.invalidResponse
-
-        for candidateURL in candidates {
-            let contentType = candidateURL.path.contains("/auth/v1/")
-                ? "application/x-apple-plist"
-                : "application/x-www-form-urlencoded"
-
-            let result: HTTPResult
-            do {
-                result = try await postWithRetry(
-                    url: candidateURL,
-                    body: bodyData,
-                    headers: ["Content-Type": contentType],
-                    initialCookie: pendingAuth?.cookie ?? "",
-                    initialPod: pendingAuth?.pod ?? "",
-                    initialStoreFront: pendingAuth?.storeFront ?? "",
-                    ensureGUID: true
-                )
-            } catch {
-                lastError = error
-                continue
-            }
-
-            let amdHeader = result.response.value(forHTTPHeaderField: "X-Apple-AMD-Action")?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .uppercased() ?? ""
-
-            guard let plist = try? LocalDevApplePlist.dictionary(result.data) else {
-                if !amdHeader.isEmpty {
-                    lastError = LocalDevStoreError.appleError("Apple yêu cầu xác thực thiết bị SAP (AMD-Action: \(amdHeader)).")
-                } else {
-                    let fmt = LocalDevApplePlist.format(result.data)
-                    lastError = LocalDevStoreError.appleError("Đăng nhập nhận dữ liệu không hợp lệ (HTTP \(result.response.statusCode), format=\(fmt), \(result.data.count)B, pod=\(result.pod)).")
-                }
-                continue
-            }
-
-            let failure = LocalDevApplePlist.string(plist["failureType"])
-            let message = LocalDevApplePlist.string(plist["customerMessage"])
-            let dsid = extractDSID(from: plist, response: result.response, cookie: result.cookie)
-            let token = LocalDevApplePlist.string(plist["passwordToken"])
-
-            if !dsid.isEmpty, !token.isEmpty {
-                let accountInfo = plist["accountInfo"] as? [String: Any] ?? [:]
-                let reportedID = LocalDevApplePlist.string(accountInfo["appleId"])
-                let address = accountInfo["address"] as? [String: Any] ?? [:]
-                let fullName = [LocalDevApplePlist.string(address["firstName"]), LocalDevApplePlist.string(address["lastName"])]
-                    .filter { !$0.isEmpty }.joined(separator: " ")
-
-                return LocalDevAuthSession(
-                    appleID: reportedID.isEmpty ? email : reportedID,
-                    displayName: fullName.isEmpty ? email : fullName,
-                    dsid: dsid,
-                    token: token,
-                    storeFront: result.storeFront,
-                    pod: result.pod,
-                    cookie: result.cookie
-                )
-            }
-
-            if isTwoFactorChallenge(failure: failure, message: message, plist: plist) {
-                if trimmedCode.isEmpty {
-                    let pending = LocalDevPendingAuth(
-                        pod: result.pod,
-                        cookie: result.cookie,
-                        storeFront: result.storeFront,
-                        resolvedAuthURL: result.finalURL
-                    )
-                    throw LocalDevStoreError.requires2FA(pending)
-                } else {
-                    throw LocalDevStoreError.appleError("Mã 2FA hoặc mật khẩu bị Apple từ chối, vui lòng thử lại.")
-                }
-            }
-
-            if !amdHeader.isEmpty || message.hasPrefix("AMD-Action:") {
-                let tag = !amdHeader.isEmpty ? "AMD-Action: \(amdHeader)" : message
-                lastError = LocalDevStoreError.appleError("Tài khoản này bị Apple yêu cầu xác thực SAP (\(tag)).")
-                continue
-            }
-
-            if !failure.isEmpty {
-                let detail = message.isEmpty ? "Mã lỗi \(failure)" : "\(message) (\(failure))"
-                throw LocalDevStoreError.appleError(detail)
-            }
-
-            let reason = message.isEmpty ? "Apple không trả về phiên đăng nhập hợp lệ." : message
-            lastError = LocalDevStoreError.appleError(reason)
-        }
-
-        throw lastError
-    }
-
-    private func purchaseFreeApp(auth: LocalDevAuthSession, bag: BagEndpoints) async -> Bool {
-        let host = auth.pod.isEmpty ? "p25-buy.itunes.apple.com" : "p\(auth.pod)-buy.itunes.apple.com"
-        var buyURLs: [URL] = []
-        if let bagBuy = bag.buyProductURL {
-            buyURLs.append(bagBuy)
-        }
-        if let podBuy = URL(string: "https://\(host)/WebObjects/MZBuy.woa/wa/buyProduct") {
-            buyURLs.append(podBuy)
-        }
-
-        var headers: [String: String] = [
-            "Content-Type": "application/x-apple-plist",
-            "iCloud-DSID": auth.dsid,
-            "X-Dsid": auth.dsid,
-            "X-Token": auth.token
-        ]
-        if !auth.storeFront.isEmpty {
-            headers["X-Apple-Store-Front"] = auth.storeFront
-        }
-
-        for buyURL in buyURLs {
-            for pricingParam in ["STDQ", "GAME"] {
-                let bodyDict: [String: Any] = [
-                    "appExtVrsId": "0",
-                    "buyWithoutAuthorization": "true",
-                    "guid": deviceGUID,
-                    "hasAskedToFulfillPreorder": "true",
-                    "hasDoneAgeCheck": "true",
-                    "needDiv": "0",
-                    "origPage": "Software-\(targetAppID)",
-                    "origPageLocation": "Buy",
-                    "price": "0",
-                    "pricingParameters": pricingParam,
-                    "productType": "C",
-                    "salableAdamId": targetAppID
-                ]
-                guard let bodyData = try? PropertyListSerialization.data(fromPropertyList: bodyDict, format: .xml, options: 0),
-                      let result = try? await postWithRetry(
-                        url: buyURL,
-                        body: bodyData,
-                        headers: headers,
-                        initialCookie: auth.cookie,
-                        initialPod: auth.pod,
-                        initialStoreFront: auth.storeFront,
-                        ensureGUID: false
-                      ),
-                      let plist = try? LocalDevApplePlist.dictionary(result.data) else {
-                    continue
-                }
-
-                let failure = LocalDevApplePlist.string(plist["failureType"])
-                let status = (plist["status"] as? NSNumber)?.intValue
-                if failure.isEmpty && (status == nil || status == 0) {
-                    return true
-                }
-            }
-        }
-        return false
-    }
-
-    private func fetchDownloadInfo(
-        auth: LocalDevAuthSession,
-        bag: BagEndpoints,
-        onStatus: (@MainActor @Sendable (String) -> Void)?
-    ) async throws -> (url: URL, sinfs: [Data], metadata: [String: Any]) {
-        let host = auth.pod.isEmpty ? "p25-buy.itunes.apple.com" : "p\(auth.pod)-buy.itunes.apple.com"
-
-        var baseEndpoints: [(url: String, versionKey: String)] = [
-            ("https://\(host)/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct?guid=\(deviceGUID)", "externalVersionId"),
-            ("https://\(host)/WebObjects/MZBuy.woa/wa/volumeStoreDownloadProduct?guid=\(deviceGUID)", "externalVersionId")
-        ]
-        if let bagVol = bag.volumeDownloadURL {
-            let normalized = normalizeURL(bagVol, ensureGUID: true).absoluteString
-            if !baseEndpoints.contains(where: { $0.url == normalized }) {
-                baseEndpoints.append((normalized, "externalVersionId"))
-            }
-        }
-        baseEndpoints.append(("https://downloaddispatch.itunes.apple.com/up/backgroundUpdateProduct?guid=\(deviceGUID)", "appExtVrsId"))
-
-        var headers: [String: String] = [
-            "Content-Type": "application/x-apple-plist",
-            "iCloud-DSID": auth.dsid,
-            "X-Dsid": auth.dsid,
-            "X-Token": auth.token
-        ]
-        if !auth.storeFront.isEmpty {
-            headers["X-Apple-Store-Front"] = auth.storeFront
-        }
-
-        let versionPasses: [String?] = {
-            if let v = targetVersionID, !v.isEmpty {
-                return [v, nil]
-            }
-            return [nil]
-        }()
-
-        var didAttemptFreePurchase = false
-        var lastError: Error = LocalDevStoreError.invalidResponse
-
-        for requestedVersion in versionPasses {
-            var idx = 0
-            while idx < baseEndpoints.count {
-                let ep = baseEndpoints[idx]
-                idx += 1
-                guard let url = URL(string: ep.url) else { continue }
-
-                var bodyDict: [String: Any] = [
-                    "creditDisplay": "",
-                    "guid": deviceGUID,
-                    "salableAdamId": targetAppID,
-                    "serialNumber": "0"
-                ]
-                if let versionID = requestedVersion {
-                    bodyDict[ep.versionKey] = versionID
-                }
-                let bodyData = try PropertyListSerialization.data(fromPropertyList: bodyDict, format: .xml, options: 0)
-
-                let result: HTTPResult
-                do {
-                    result = try await postWithRetry(
-                        url: url,
-                        body: bodyData,
-                        headers: headers,
-                        initialCookie: auth.cookie,
-                        initialPod: auth.pod,
-                        initialStoreFront: auth.storeFront,
-                        ensureGUID: true
-                    )
-                } catch {
-                    lastError = error
-                    continue
-                }
-
-                guard let plist = try? LocalDevApplePlist.dictionary(result.data) else {
-                    let fmt = LocalDevApplePlist.format(result.data)
-                    lastError = LocalDevStoreError.appleError("Tải thông tin app lỗi định dạng (HTTP \(result.response.statusCode), format=\(fmt), \(result.data.count)B).")
-                    continue
-                }
-
-                let failure = LocalDevApplePlist.string(plist["failureType"])
-                let message = LocalDevApplePlist.string(plist["customerMessage"])
-                if !failure.isEmpty {
-                    if failure == "2034" || failure == "2042" || failure == "2002" || message.lowercased().contains("password token") {
-                        throw LocalDevStoreError.sessionExpired(message.isEmpty ? "Mã lỗi \(failure)" : message)
-                    }
-                    if failure == "9610" {
-                        if !didAttemptFreePurchase {
-                            didAttemptFreePurchase = true
-                            await onStatus?("Đang nhận bản quyền miễn phí trên App Store...")
-                            if await purchaseFreeApp(auth: auth, bag: bag) {
-                                idx -= 1
-                                continue
-                            }
-                        }
-                        throw LocalDevStoreError.appleError("Tài khoản Apple ID này chưa có bản quyền \(targetDisplayName) trên App Store (9610). Hãy mở App Store nhận ứng dụng này 1 lần hoặc bấm 'Đổi Apple ID'.")
-                    }
-                    lastError = LocalDevStoreError.appleError(message.isEmpty ? "Mã lỗi tải \(failure)" : "\(message) (\(failure))")
-                    continue
-                }
-
-                guard let list = plist["songList"] as? [[String: Any]],
-                      let item = list.first,
-                      let urlStr = item["URL"] as? String,
-                      let dlURL = URL(string: urlStr),
-                      let rawSinfs = item["sinfs"] as? [[String: Any]],
-                      let rawMetadata = item["metadata"] as? [String: Any] else {
-                    lastError = LocalDevStoreError.appleError("Apple không trả về link tải IPA cho phiên bản này.")
-                    continue
-                }
-
-                let sortedSinfs = rawSinfs.sorted { lhs, rhs in
-                    let l = (lhs["id"] as? NSNumber)?.intValue ?? Int.max
-                    let r = (rhs["id"] as? NSNumber)?.intValue ?? Int.max
-                    return l < r
-                }
-                var sinfBlobs: [Data] = []
-                for entry in sortedSinfs {
-                    if let d = entry["sinf"] as? Data, !d.isEmpty {
-                        sinfBlobs.append(d)
-                    } else if let s = entry["sinf"] as? String,
-                              let d = Data(base64Encoded: s, options: .ignoreUnknownCharacters), !d.isEmpty {
-                        sinfBlobs.append(d)
-                    }
-                }
-                guard !sinfBlobs.isEmpty else {
-                    lastError = LocalDevStoreError.appleError("Không nhận được khóa bản quyền SINF từ Apple.")
-                    continue
-                }
-
-                let purchaseDate = (item["purchaseDate"] as? Date) ?? Date()
-                let enrichedMetadata = enrichPurchaseMetadata(rawMetadata, auth: auth, purchaseDate: purchaseDate)
-                return (dlURL, sinfBlobs, enrichedMetadata)
-            }
-        }
-
-        throw lastError
-    }
-
-    private func enrichPurchaseMetadata(_ source: [String: Any], auth: LocalDevAuthSession, purchaseDate: Date) -> [String: Any] {
-        var metadata = source
-        let dsidNum = UInt64(auth.dsid).map(NSNumber.init(value:)) ?? NSNumber(value: 0)
-        var info: [String: Any] = [
-            "AppleID": auth.appleID,
-            "UserName": auth.appleID,
-            "DSPersonID": dsidNum,
-            "DownloaderID": dsidNum,
-            "PurchaserID": dsidNum,
-            "FamilyID": NSNumber(value: 0)
-        ]
-        if auth.displayName != auth.appleID {
-            let parts = auth.displayName.split(separator: " ", maxSplits: 1).map(String.init)
-            if let first = parts.first { info["FirstName"] = first }
-            if parts.count > 1 { info["LastName"] = parts[1] }
-        }
-        if !auth.storeFront.isEmpty { info["AccountStoreFront"] = auth.storeFront }
-
-        let iso = ISO8601DateFormatter()
-        metadata["com.apple.iTunesStore.downloadInfo"] = [
-            "accountInfo": info,
-            "purchaseDate": iso.string(from: purchaseDate)
-        ]
-        metadata["appleId"] = auth.appleID
-        metadata["apple-id"] = auth.appleID
-        metadata["userName"] = auth.appleID
-        if dsidNum.uint64Value > 0 {
-            metadata["DSPersonID"] = dsidNum
-            metadata["downloader-id"] = dsidNum
-            metadata["purchaser-id"] = dsidNum
-        }
-        if let currentItem = metadata["itemId"] as? String, let num = UInt64(currentItem) {
-            metadata["itemId"] = NSNumber(value: num)
-        } else if metadata["itemId"] == nil, let num = UInt64(targetAppID) {
-            metadata["itemId"] = NSNumber(value: num)
-        }
-        if let extVer = metadata["softwareVersionExternalIdentifier"] as? String, let num = UInt64(extVer) {
-            metadata["softwareVersionExternalIdentifier"] = NSNumber(value: num)
-        }
-        if metadata["purchaseDate"] == nil {
-            metadata["purchaseDate"] = purchaseDate
-        }
-        return metadata
+    
+    static func saveStoreProofJSON(_ json: String, guid: String) {
+        UserDefaults.standard.set(json, forKey: proofPrefix + guid)
     }
 }
 
-private enum LocalDevZipInjector {
-    private struct ZipEntry {
-        let name: String
-        let method: UInt16
-        let compSize: Int
-        let uncompSize: Int
-        let localOffset: Int
-    }
-
-    private struct CDRecord {
-        let name: String?
-        let range: Range<Int>
-    }
-
-    private static let crcTable: [UInt32] = (0..<256).map { i in
-        var c = UInt32(i)
-        for _ in 0..<8 { c = (c & 1) != 0 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1) }
-        return c
-    }
-
-    private static func crc32(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
-        for b in data { crc = crcTable[Int((crc ^ UInt32(b)) & 0xFF)] ^ (crc >> 8) }
-        return crc ^ 0xFFFFFFFF
-    }
-
-    private static func u16(_ d: Data, _ o: Int) -> UInt16 {
-        UInt16(d[o]) | (UInt16(d[o + 1]) << 8)
-    }
-
-    private static func u32(_ d: Data, _ o: Int) -> UInt32 {
-        UInt32(d[o]) | (UInt32(d[o + 1]) << 8) | (UInt32(d[o + 2]) << 16) | (UInt32(d[o + 3]) << 24)
-    }
-
-    private static func put16(_ d: inout Data, _ v: UInt16) {
-        d.append(UInt8(v & 0xFF))
-        d.append(UInt8((v >> 8) & 0xFF))
-    }
-
-    private static func put32(_ d: inout Data, _ v: UInt32) {
-        d.append(UInt8(v & 0xFF))
-        d.append(UInt8((v >> 8) & 0xFF))
-        d.append(UInt8((v >> 16) & 0xFF))
-        d.append(UInt8((v >> 24) & 0xFF))
-    }
-
-    static func inject(into ipaURL: URL, sinfs: [Data], metadata: [String: Any]) throws {
-        let data = try Data(contentsOf: ipaURL, options: .mappedIfSafe)
-        guard data.count >= 22 else { throw LocalDevStoreError.zipError("File IPA không hợp lệ.") }
-
-        var eocdPos = -1
-        let minPos = max(0, data.count - 65557)
-        for p in stride(from: data.count - 22, through: minPos, by: -1) {
-            if u32(data, p) == 0x06054b50 && Int(u16(data, p + 20)) == data.count - (p + 22) {
-                eocdPos = p
-                break
-            }
-        }
-        guard eocdPos >= 0 else { throw LocalDevStoreError.zipError("Không tìm thấy EOCD.") }
-
-        let cdSize = Int(u32(data, eocdPos + 12))
-        let cdOffset = Int(u32(data, eocdPos + 16))
-        guard cdOffset + cdSize <= data.count else { throw LocalDevStoreError.zipError("Central Directory lỗi.") }
-
-        var entries: [ZipEntry] = []
-        var cdRecords: [CDRecord] = []
-        var cursor = cdOffset
-        while cursor + 46 <= cdOffset + cdSize && u32(data, cursor) == 0x02014b50 {
-            let method = u16(data, cursor + 10)
-            let compSize = Int(u32(data, cursor + 20))
-            let uncompSize = Int(u32(data, cursor + 24))
-            let nameLen = Int(u16(data, cursor + 28))
-            let extraLen = Int(u16(data, cursor + 30))
-            let commentLen = Int(u16(data, cursor + 32))
-            let localOffset = Int(u32(data, cursor + 42))
-            let recordLen = 46 + nameLen + extraLen + commentLen
-            guard cursor + recordLen <= cdOffset + cdSize else { break }
-
-            let nameData = data.subdata(in: (cursor + 46)..<(cursor + 46 + nameLen))
-            let name = String(data: nameData, encoding: .utf8)
-            cdRecords.append(CDRecord(name: name, range: cursor..<(cursor + recordLen)))
-            if let name = name {
-                entries.append(ZipEntry(name: name, method: method, compSize: compSize, uncompSize: uncompSize, localOffset: localOffset))
-            }
-            cursor += recordLen
-        }
-
-        let appPrefix: String
-        let sinfPaths: [String]
-
-        if let manifestEntry = entries.first(where: { entry in
-            let parts = entry.name.split(separator: "/")
-            return parts.count == 4
-                && parts[0] == "Payload"
-                && parts[1].hasSuffix(".app")
-                && parts[2] == "SC_Info"
-                && parts[3] == "Manifest.plist"
-        }), let appRange = manifestEntry.name.range(of: ".app/") {
-            appPrefix = String(manifestEntry.name[..<appRange.upperBound])
-            let manifestData = try extractEntry(manifestEntry, from: data)
-            guard let manifest = try PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any],
-                  let paths = manifest["SinfPaths"] as? [String], !paths.isEmpty else {
-                throw LocalDevStoreError.zipError("Không đọc được SinfPaths trong Manifest.plist.")
-            }
-            sinfPaths = paths
-        } else if let infoEntry = entries.first(where: { entry in
-            let parts = entry.name.split(separator: "/")
-            return parts.count == 3
-                && parts[0] == "Payload"
-                && parts[1].hasSuffix(".app")
-                && parts[2] == "Info.plist"
-        }), let appRange = infoEntry.name.range(of: ".app/") {
-            appPrefix = String(infoEntry.name[..<appRange.upperBound])
-            let infoData = try extractEntry(infoEntry, from: data)
-            guard let info = try PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
-                  let executable = info["CFBundleExecutable"] as? String, !executable.isEmpty else {
-                throw LocalDevStoreError.zipError("Không đọc được CFBundleExecutable trong Info.plist.")
-            }
-            sinfPaths = ["SC_Info/\(executable).sinf"]
-        } else {
-            throw LocalDevStoreError.zipError("Không tìm thấy bundle ứng dụng trong IPA.")
-        }
-
-        guard sinfs.count >= sinfPaths.count else {
-            throw LocalDevStoreError.zipError("Số lượng SINF (\(sinfs.count)) không khớp với ứng dụng (\(sinfPaths.count)).")
-        }
-
-        let metadataData = try PropertyListSerialization.data(fromPropertyList: metadata, format: .binary, options: 0)
-        var toAppend: [(name: String, content: Data)] = [("iTunesMetadata.plist", metadataData)]
-        for (i, rawRelPath) in sinfPaths.enumerated() {
-            let relPath = rawRelPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            let fullPath = relPath.hasPrefix("Payload/") ? relPath : (appPrefix + relPath)
-            toAppend.append((fullPath, sinfs[i]))
-        }
-
-        let replacingNames = Set(toAppend.map { $0.name })
-        var keptCD = Data()
-        var keptCount = 0
-        for rec in cdRecords {
-            if let name = rec.name, replacingNames.contains(name) {
-                continue
-            }
-            keptCD.append(data.subdata(in: rec.range))
-            keptCount += 1
-        }
-
-        let fh = try FileHandle(forUpdating: ipaURL)
-        defer { try? fh.close() }
-        try fh.truncate(atOffset: UInt64(cdOffset))
-        try fh.seek(toOffset: UInt64(cdOffset))
-
-        var currentOffset = UInt32(cdOffset)
-        var extraCD = Data()
-
-        for item in toAppend {
-            guard let nameBytes = item.name.data(using: .utf8) else { continue }
-            let crc = crc32(item.content)
-            let size = UInt32(item.content.count)
-            let nameLen = UInt16(nameBytes.count)
-
-            var lfh = Data()
-            put32(&lfh, 0x04034b50)
-            put16(&lfh, 20)
-            put16(&lfh, 0)
-            put16(&lfh, 0)
-            put16(&lfh, 0)
-            put16(&lfh, 0)
-            put32(&lfh, crc)
-            put32(&lfh, size)
-            put32(&lfh, size)
-            put16(&lfh, nameLen)
-            put16(&lfh, 0)
-            lfh.append(nameBytes)
-
-            try fh.write(contentsOf: lfh)
-            try fh.write(contentsOf: item.content)
-
-            put32(&extraCD, 0x02014b50)
-            put16(&extraCD, 20)
-            put16(&extraCD, 20)
-            put16(&extraCD, 0)
-            put16(&extraCD, 0)
-            put16(&extraCD, 0)
-            put16(&extraCD, 0)
-            put32(&extraCD, crc)
-            put32(&extraCD, size)
-            put32(&extraCD, size)
-            put16(&extraCD, nameLen)
-            put16(&extraCD, 0)
-            put16(&extraCD, 0)
-            put16(&extraCD, 0)
-            put16(&extraCD, 0)
-            put32(&extraCD, 0)
-            put32(&extraCD, currentOffset)
-            extraCD.append(nameBytes)
-
-            currentOffset += UInt32(lfh.count + item.content.count)
-        }
-
-        let newCDOffset = currentOffset
-        let totalCDSize = UInt32(keptCD.count + extraCD.count)
-        let totalEntries = UInt16(keptCount + toAppend.count)
-
-        var eocd = Data()
-        put32(&eocd, 0x06054b50)
-        put16(&eocd, 0)
-        put16(&eocd, 0)
-        put16(&eocd, totalEntries)
-        put16(&eocd, totalEntries)
-        put32(&eocd, totalCDSize)
-        put32(&eocd, newCDOffset)
-        put16(&eocd, 0)
-
-        try fh.write(contentsOf: keptCD)
-        try fh.write(contentsOf: extraCD)
-        try fh.write(contentsOf: eocd)
-    }
-
-    private static func extractEntry(_ entry: ZipEntry, from data: Data) throws -> Data {
-        let off = entry.localOffset
-        guard off + 30 <= data.count, u32(data, off) == 0x04034b50 else {
-            throw LocalDevStoreError.zipError("Local header lỗi.")
-        }
-        let nameLen = Int(u16(data, off + 26))
-        let extraLen = Int(u16(data, off + 28))
-        let start = off + 30 + nameLen + extraLen
-        guard start + entry.compSize <= data.count else {
-            throw LocalDevStoreError.zipError("Dữ liệu nén vượt kích thước.")
-        }
-        let raw = data.subdata(in: start..<(start + entry.compSize))
-        if entry.method == 0 { return raw }
-        guard entry.method == 8, !raw.isEmpty else { throw LocalDevStoreError.zipError("Phương thức nén không hỗ trợ.") }
-
-        let dstCap = max(entry.uncompSize, raw.count * 8, 65536)
-        var dst = Data(count: dstCap)
-        let decoded = dst.withUnsafeMutableBytes { dstPtr in
-            raw.withUnsafeBytes { srcPtr in
-                compression_decode_buffer(
-                    dstPtr.bindMemory(to: UInt8.self).baseAddress!,
-                    dstCap,
-                    srcPtr.bindMemory(to: UInt8.self).baseAddress!,
-                    raw.count,
-                    nil,
-                    COMPRESSION_ZLIB
-                )
-            }
-        }
-        guard decoded > 0 else { throw LocalDevStoreError.zipError("Giải nén Manifest.plist thất bại.") }
-        return dst.prefix(decoded)
-    }
-}
-
-private final class LocalDevContinuationBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Void, Error>?
-
-    init(_ continuation: CheckedContinuation<Void, Error>) {
-        self.continuation = continuation
-    }
-
-    func resume() {
-        lock.lock()
-        let c = continuation
-        continuation = nil
-        lock.unlock()
-        c?.resume()
-    }
-
-    func resume(throwing error: Error) {
-        lock.lock()
-        let c = continuation
-        continuation = nil
-        lock.unlock()
-        c?.resume(throwing: error)
-    }
-}
-
-private final class LocalDevIPAServer: @unchecked Sendable {
-    static let shared = LocalDevIPAServer()
-
-    private let queue = DispatchQueue(label: "sidestore.localdev.http", qos: .userInitiated)
-    private let headerDelimiter = Data("\r\n\r\n".utf8)
+private final class LocalVPNIPAHTTPServer: @unchecked Sendable {
+    static let shared = LocalVPNIPAHTTPServer()
+    
+    private let port: UInt16 = 48291
+    private let queue = DispatchQueue(label: "com.sidestore.oldvpn.httpserver", qos: .userInitiated)
     private var listener: NWListener?
-    private var listeningPort: UInt16?
-    private var ipaURL: URL?
-    private var filesByName: [String: URL] = [:]
-    private var bgTask: UIBackgroundTaskIdentifier = .invalid
-
-    func start(serving url: URL, port: UInt16) async throws {
-        await refreshBackgroundTask()
-
-        let alreadyRunningOnPort: Bool = await withCheckedContinuation { cont in
-            queue.async {
-                self.ipaURL = url
-                self.filesByName[url.lastPathComponent.lowercased()] = url
-                if self.listener != nil && self.listeningPort == port {
-                    cont.resume(returning: true)
-                } else {
-                    self.listener?.cancel()
-                    self.listener = nil
-                    self.listeningPort = nil
-                    cont.resume(returning: false)
-                }
-            }
-        }
-        if alreadyRunningOnPort { return }
-
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-            throw LocalDevStoreError.serverError("Cổng \(port) không hợp lệ.")
-        }
-
-        let params = NWParameters.tcp
-        params.allowLocalEndpointReuse = true
-        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: nwPort)
-
-        let newListener = try NWListener(using: params)
+    private var servedFiles: [String: URL] = [:]
+    private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var idleWorkItem: DispatchWorkItem?
+    
+    var onDownloadCompleted: ((String) -> Void)?
+    
+    private init() {}
+    
+    func serve(fileURL: URL, as fileName: String) throws {
+        var startError: Error?
         queue.sync {
-            self.listener = newListener
-            self.listeningPort = port
-        }
-
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            let box = LocalDevContinuationBox(cont)
-            newListener.stateUpdateHandler = { [weak self] state in
-                switch state {
-                case .ready:
-                    box.resume()
-                case .failed(let err):
-                    self?.listener = nil
-                    self?.listeningPort = nil
-                    box.resume(throwing: err)
-                case .cancelled:
-                    box.resume(throwing: LocalDevStoreError.serverError("Máy chủ nội bộ đã bị hủy."))
-                default:
-                    break
+            self.servedFiles[fileName.lowercased()] = fileURL
+            if self.listener == nil {
+                do {
+                    let params = NWParameters.tcp
+                    params.allowLocalEndpointReuse = true
+                    guard let nwPort = NWEndpoint.Port(rawValue: self.port) else {
+                        throw NSError(domain: "LocalVPNIPAHTTPServer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Cổng 48291 không hợp lệ."])
+                    }
+                    let newListener = try NWListener(using: params, on: nwPort)
+                    newListener.newConnectionHandler = { [weak self] connection in
+                        self?.handleConnection(connection)
+                    }
+                    newListener.stateUpdateHandler = { [weak self] state in
+                        if case .failed = state {
+                            self?.listener?.cancel()
+                            self?.listener = nil
+                        }
+                    }
+                    newListener.start(queue: self.queue)
+                    self.listener = newListener
+                } catch {
+                    startError = error
                 }
             }
-            newListener.newConnectionHandler = { [weak self] conn in
-                self?.handle(connection: conn)
+            self.scheduleIdleShutdown()
+        }
+        if let startError {
+            throw startError
+        }
+        beginBackgroundProtection()
+    }
+    
+    private func beginBackgroundProtection() {
+        DispatchQueue.main.async {
+            if self.backgroundTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(self.backgroundTaskID)
+                self.backgroundTaskID = .invalid
             }
-            newListener.start(queue: queue)
-        }
-    }
-
-    func stop() {
-        queue.async {
-            self.listener?.cancel()
-            self.listener = nil
-            self.listeningPort = nil
-        }
-        endBackgroundTask()
-    }
-
-    @MainActor
-    private func refreshBackgroundTask() {
-        if bgTask != .invalid {
-            UIApplication.shared.endBackgroundTask(bgTask)
-            bgTask = .invalid
-        }
-        bgTask = UIApplication.shared.beginBackgroundTask(withName: "LocalDevVPN_OTA") { [weak self] in
-            self?.stop()
-        }
-    }
-
-    private func endBackgroundTask() {
-        Task { @MainActor in
-            if self.bgTask != .invalid {
-                UIApplication.shared.endBackgroundTask(self.bgTask)
-                self.bgTask = .invalid
+            self.backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "LocalVPNIPAInstall") { [weak self] in
+                guard let self else { return }
+                self.queue.async {
+                    self.stopLocked()
+                }
+                if self.backgroundTaskID != .invalid {
+                    UIApplication.shared.endBackgroundTask(self.backgroundTaskID)
+                    self.backgroundTaskID = .invalid
+                }
             }
         }
     }
-
-    private func handle(connection: NWConnection) {
+    
+    private func scheduleIdleShutdown() {
+        idleWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.stopLocked()
+        }
+        idleWorkItem = item
+        queue.asyncAfter(deadline: .now() + 300, execute: item)
+    }
+    
+    private func stopLocked() {
+        listener?.cancel()
+        listener = nil
+        idleWorkItem?.cancel()
+        idleWorkItem = nil
+        DispatchQueue.main.async {
+            if self.backgroundTaskID != .invalid {
+                UIApplication.shared.endBackgroundTask(self.backgroundTaskID)
+                self.backgroundTaskID = .invalid
+            }
+        }
+    }
+    
+    private func handleConnection(_ connection: NWConnection) {
         connection.start(queue: queue)
-        receiveHeaders(on: connection, buffer: Data())
+        receiveHTTPRequest(connection: connection, buffer: Data())
     }
-
-    private func receiveHeaders(on connection: NWConnection, buffer: Data) {
+    
+    private func receiveHTTPRequest(connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
-            guard let self else { connection.cancel(); return }
+            guard let self else {
+                connection.cancel()
+                return
+            }
             if error != nil {
                 connection.cancel()
                 return
             }
-
             var accumulated = buffer
-            if let data { accumulated.append(data) }
-
-            if accumulated.range(of: self.headerDelimiter) != nil || isComplete || accumulated.count >= 65536 {
-                self.processRequest(accumulated, over: connection)
+            if let data {
+                accumulated.append(data)
+            }
+            let delimiter = Data([13, 10, 13, 10])
+            if let range = accumulated.range(of: delimiter) {
+                let headerData = accumulated.subdata(in: 0..<range.lowerBound)
+                self.respond(to: headerData, on: connection)
+            } else if isComplete || accumulated.count > 65536 {
+                connection.cancel()
             } else {
-                self.receiveHeaders(on: connection, buffer: accumulated)
+                self.receiveHTTPRequest(connection: connection, buffer: accumulated)
             }
         }
     }
-
-    private func closeGracefully(_ connection: NWConnection) {
-        queue.asyncAfter(deadline: .now() + 0.25) {
-            connection.cancel()
+    
+    private func respond(to headerData: Data, on connection: NWConnection) {
+        scheduleIdleShutdown()
+        guard let requestText = String(data: headerData, encoding: .utf8) else {
+            sendSimpleError(400, "Bad Request", on: connection)
+            return
         }
-    }
-
-    private func resolveRequestedFile(from requestLine: String) -> URL? {
+        let lines = requestText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else {
+            sendSimpleError(400, "Bad Request", on: connection)
+            return
+        }
         let parts = requestLine.split(separator: " ")
-        if parts.count >= 2 {
-            let rawPath = String(parts[1]).split(separator: "?").first.map(String.init) ?? ""
-            let decoded = rawPath.removingPercentEncoding ?? rawPath
-            let name = URL(fileURLWithPath: decoded).lastPathComponent.lowercased()
-            if let matched = self.filesByName[name] {
-                return matched
+        guard parts.count >= 2 else {
+            sendSimpleError(400, "Bad Request", on: connection)
+            return
+        }
+        let method = String(parts[0]).uppercased()
+        let rawPath = String(parts[1]).components(separatedBy: "?").first ?? ""
+        let fileName = rawPath.trimmingCharacters(in: CharacterSet(charactersIn: "/")).removingPercentEncoding ?? ""
+        
+        guard let fileURL = servedFiles[fileName.lowercased()],
+              let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
+              let totalSize = (attrs[.size] as? NSNumber)?.int64Value,
+              totalSize > 0 else {
+            sendSimpleError(404, "Not Found", on: connection)
+            return
+        }
+        
+        var rangeHeader: String?
+        for line in lines.dropFirst() {
+            if let sep = line.firstIndex(of: ":") {
+                let key = line[..<sep].trimmingCharacters(in: .whitespaces).lowercased()
+                if key == "range" {
+                    rangeHeader = line[line.index(after: sep)...].trimmingCharacters(in: .whitespaces)
+                    break
+                }
             }
         }
-        return self.ipaURL
-    }
-
-    private func processRequest(_ data: Data, over connection: NWConnection) {
-        let reqText = String(data: data, encoding: .utf8) ?? ""
-        let firstLine = reqText.components(separatedBy: "\r\n").first ?? ""
-        guard !reqText.isEmpty,
-              let fileURL = resolveRequestedFile(from: firstLine),
-              let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
-              let totalSize = (attrs[.size] as? NSNumber)?.int64Value, totalSize > 0 else {
-            let notFound = Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
-            connection.send(content: notFound, isComplete: true, completion: .contentProcessed { [weak self] _ in
-                self?.closeGracefully(connection)
+        
+        var startByte: Int64 = 0
+        var endByte: Int64 = totalSize - 1
+        var isPartial = false
+        
+        if let rangeHeader, rangeHeader.lowercased().hasPrefix("bytes=") {
+            let spec = String(rangeHeader.dropFirst(6)).components(separatedBy: ",").first?.trimmingCharacters(in: .whitespaces) ?? ""
+            let bounds = spec.split(separator: "-", omittingEmptySubsequences: false)
+            if bounds.count == 2 {
+                let sStr = String(bounds[0])
+                let eStr = String(bounds[1])
+                if !sStr.isEmpty, let s = Int64(sStr) {
+                    startByte = max(0, s)
+                    if !eStr.isEmpty, let e = Int64(eStr) {
+                        endByte = min(totalSize - 1, e)
+                    } else {
+                        endByte = totalSize - 1
+                    }
+                    isPartial = true
+                } else if !eStr.isEmpty, let suffix = Int64(eStr) {
+                    startByte = max(0, totalSize - suffix)
+                    endByte = totalSize - 1
+                    isPartial = true
+                }
+            }
+        }
+        
+        if startByte > endByte || startByte >= totalSize {
+            let resp = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(totalSize)\r\nConnection: close\r\n\r\n"
+            connection.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in
+                connection.cancel()
             })
             return
         }
-        let req = reqText
+        
+        let contentLength = endByte - startByte + 1
+        var responseHeader = isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
+        responseHeader += "Content-Type: application/octet-stream\r\n"
+        responseHeader += "Accept-Ranges: bytes\r\n"
+        responseHeader += "Content-Length: \(contentLength)\r\n"
+        if isPartial {
+            responseHeader += "Content-Range: bytes \(startByte)-\(endByte)/\(totalSize)\r\n"
+        }
+        responseHeader += "Connection: close\r\n\r\n"
+        
+        guard let headerBytes = responseHeader.data(using: .utf8) else {
+            connection.cancel()
+            return
+        }
+        
+        if method == "HEAD" {
+            connection.send(content: headerBytes, completion: .contentProcessed { _ in
+                connection.cancel()
+            })
+            return
+        }
+        
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else {
+            sendSimpleError(500, "Internal Server Error", on: connection)
+            return
+        }
+        do {
+            try handle.seek(toOffset: UInt64(startByte))
+        } catch {
+            try? handle.close()
+            sendSimpleError(500, "Internal Server Error", on: connection)
+            return
+        }
+        
+        let reachedEndOfFile = (endByte == totalSize - 1)
+        connection.send(content: headerBytes, completion: .contentProcessed { [weak self] error in
+            if error != nil {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+            self?.streamChunk(
+                handle: handle,
+                remaining: contentLength,
+                connection: connection,
+                fileName: fileName,
+                notifyComplete: reachedEndOfFile
+            )
+        })
+    }
+    
+    private func streamChunk(
+        handle: FileHandle,
+        remaining: Int64,
+        connection: NWConnection,
+        fileName: String,
+        notifyComplete: Bool
+    ) {
+        if remaining <= 0 {
+            try? handle.close()
+            connection.cancel()
+            if notifyComplete {
+                let cb = self.onDownloadCompleted
+                DispatchQueue.main.async {
+                    cb?(fileName)
+                }
+            }
+            return
+        }
+        let chunkSize = Int(min(remaining, 262_144))
+        let chunk: Data
+        do {
+            chunk = try handle.read(upToCount: chunkSize) ?? Data()
+        } catch {
+            try? handle.close()
+            connection.cancel()
+            return
+        }
+        if chunk.isEmpty {
+            try? handle.close()
+            connection.cancel()
+            return
+        }
+        let nextRemaining = remaining - Int64(chunk.count)
+        connection.send(content: chunk, completion: .contentProcessed { [weak self] error in
+            if error != nil {
+                try? handle.close()
+                connection.cancel()
+                return
+            }
+            self?.streamChunk(
+                handle: handle,
+                remaining: nextRemaining,
+                connection: connection,
+                fileName: fileName,
+                notifyComplete: notifyComplete
+            )
+        })
+    }
+    
+    private func sendSimpleError(_ code: Int, _ reason: String, on connection: NWConnection) {
+        let resp = "HTTP/1.1 \(code) \(reason)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        connection.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+}
 
-        let lines = req.components(separatedBy: "\r\n")
-        let requestLine = lines.first ?? ""
-        let isHead = requestLine.hasPrefix("HEAD ")
+private enum IPASinfPatcher {
+    private static let crcTable: [UInt32] = {
+        (0..<256).map { i -> UInt32 in
+            var c = UInt32(i)
+            for _ in 0..<8 {
+                c = (c & 1) != 0 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1)
+            }
+            return c
+        }
+    }()
+    
+    private static func crc32(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFFFFFF
+        for byte in data {
+            crc = crcTable[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8)
+        }
+        return crc ^ 0xFFFFFFFF
+    }
+    
+    private static func u16(_ data: Data, at offset: Int) -> UInt16 {
+        return UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+    }
+    
+    private static func u32(_ data: Data, at offset: Int) -> UInt32 {
+        return UInt32(data[offset])
+            | (UInt32(data[offset + 1]) << 8)
+            | (UInt32(data[offset + 2]) << 16)
+            | (UInt32(data[offset + 3]) << 24)
+    }
+    
+    private static func appendU16(_ out: inout Data, _ val: UInt16) {
+        out.append(UInt8(val & 0xFF))
+        out.append(UInt8((val >> 8) & 0xFF))
+    }
+    
+    private static func appendU32(_ out: inout Data, _ val: UInt32) {
+        out.append(UInt8(val & 0xFF))
+        out.append(UInt8((val >> 8) & 0xFF))
+        out.append(UInt8((val >> 16) & 0xFF))
+        out.append(UInt8((val >> 24) & 0xFF))
+    }
+    
+    private struct ZipEntryMeta {
+        let name: String
+        let method: UInt16
+        let compSize: UInt32
+        let uncompSize: UInt32
+        let localHeaderOffset: UInt32
+        let rawCDBytes: Data
+    }
+    
+    private static func inflateRawDeflate(_ compressed: Data, expectedSize: Int) -> Data? {
+        var capacity = max(expectedSize, 65536)
+        for _ in 0..<3 {
+            var dst = Data(count: capacity)
+            let decoded: Int = dst.withUnsafeMutableBytes { dstBuf in
+                compressed.withUnsafeBytes { srcBuf in
+                    guard let dstPtr = dstBuf.bindMemory(to: UInt8.self).baseAddress,
+                          let srcPtr = srcBuf.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                    return compression_decode_buffer(dstPtr, capacity, srcPtr, compressed.count, nil, COMPRESSION_ZLIB)
+                }
+            }
+            if decoded > 0 && decoded < capacity {
+                dst.count = decoded
+                return dst
+            }
+            if decoded == capacity && expectedSize == capacity {
+                return dst
+            }
+            capacity *= 4
+        }
+        return nil
+    }
+    
+    private static func extractEntryData(handle: FileHandle, entry: ZipEntryMeta) throws -> Data {
+        try handle.seek(toOffset: UInt64(entry.localHeaderOffset))
+        guard let lfh = try handle.read(upToCount: 30), lfh.count == 30, u32(lfh, at: 0) == 0x04034B50 else {
+            throw NSError(domain: "IPASinfPatcher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Cấu trúc Local Header ZIP không hợp lệ."])
+        }
+        let nameLen = Int(u16(lfh, at: 26))
+        let extraLen = Int(u16(lfh, at: 28))
+        let dataOffset = UInt64(entry.localHeaderOffset) + 30 + UInt64(nameLen + extraLen)
+        try handle.seek(toOffset: dataOffset)
+        guard let raw = try handle.read(upToCount: Int(entry.compSize)) else {
+            throw NSError(domain: "IPASinfPatcher", code: 3, userInfo: [NSLocalizedDescriptionKey: "Không đọc được dữ liệu trong IPA."])
+        }
+        if entry.method == 0 {
+            return raw
+        } else if entry.method == 8 {
+            guard let inflated = inflateRawDeflate(raw, expectedSize: Int(entry.uncompSize)) else {
+                throw NSError(domain: "IPASinfPatcher", code: 4, userInfo: [NSLocalizedDescriptionKey: "Giải nén Manifest.plist thất bại."])
+            }
+            return inflated
+        } else {
+            throw NSError(domain: "IPASinfPatcher", code: 5, userInfo: [NSLocalizedDescriptionKey: "Phương thức nén ZIP không được hỗ trợ (\(entry.method))."])
+        }
+    }
+    
+    static func patchInPlace(ipaURL: URL, sinfs: [OldVPNSinfItem], metadataPlistData: Data) throws {
+        let handle = try FileHandle(forUpdating: ipaURL)
+        defer { try? handle.close() }
+        
+        let fileSize = try handle.seekToEnd()
+        guard fileSize > 22 else {
+            throw NSError(domain: "IPASinfPatcher", code: 1, userInfo: [NSLocalizedDescriptionKey: "Tệp IPA tải về bị lỗi hoặc rỗng."])
+        }
+        
+        let tailLen = min(fileSize, 65557)
+        try handle.seek(toOffset: fileSize - tailLen)
+        guard let tail = try handle.read(upToCount: Int(tailLen)) else {
+            throw NSError(domain: "IPASinfPatcher", code: 6, userInfo: [NSLocalizedDescriptionKey: "Không đọc được cuối tệp IPA."])
+        }
+        
+        var eocdPos = -1
+        for i in stride(from: tail.count - 22, through: 0, by: -1) {
+            if u32(tail, at: i) == 0x06054B50 {
+                eocdPos = i
+                break
+            }
+        }
+        guard eocdPos >= 0 else {
+            throw NSError(domain: "IPASinfPatcher", code: 7, userInfo: [NSLocalizedDescriptionKey: "Không tìm thấy EOCD trong tệp IPA."])
+        }
+        
+        let cdSize = u32(tail, at: eocdPos + 12)
+        let cdOffset = u32(tail, at: eocdPos + 16)
+        
+        try handle.seek(toOffset: UInt64(cdOffset))
+        guard let cdBytes = try handle.read(upToCount: Int(cdSize)), cdBytes.count == Int(cdSize) else {
+            throw NSError(domain: "IPASinfPatcher", code: 8, userInfo: [NSLocalizedDescriptionKey: "Không đọc được Central Directory của IPA."])
+        }
+        
+        var entries: [ZipEntryMeta] = []
+        var cursor = 0
+        var appDir: String?
+        var manifestEntry: ZipEntryMeta?
+        var infoPlistEntry: ZipEntryMeta?
+        
+        while cursor + 46 <= cdBytes.count {
+            guard u32(cdBytes, at: cursor) == 0x02014B50 else { break }
+            let method = u16(cdBytes, at: cursor + 10)
+            let compSize = u32(cdBytes, at: cursor + 20)
+            let uncompSize = u32(cdBytes, at: cursor + 24)
+            let nameLen = Int(u16(cdBytes, at: cursor + 28))
+            let extraLen = Int(u16(cdBytes, at: cursor + 30))
+            let commentLen = Int(u16(cdBytes, at: cursor + 32))
+            let localOffset = u32(cdBytes, at: cursor + 42)
+            let entryTotalLen = 46 + nameLen + extraLen + commentLen
+            guard cursor + entryTotalLen <= cdBytes.count else { break }
+            
+            let nameData = cdBytes.subdata(in: (cursor + 46)..<(cursor + 46 + nameLen))
+            let name = String(data: nameData, encoding: .utf8) ?? ""
+            let rawCD = cdBytes.subdata(in: cursor..<(cursor + entryTotalLen))
+            let meta = ZipEntryMeta(name: name, method: method, compSize: compSize, uncompSize: uncompSize, localHeaderOffset: localOffset, rawCDBytes: rawCD)
+            entries.append(meta)
+            
+            if appDir == nil, name.hasPrefix("Payload/"), let appRange = name.range(of: ".app/") {
+                appDir = String(name[..<appRange.upperBound])
+            }
+            if let dir = appDir {
+                if name == dir + "SC_Info/Manifest.plist" {
+                    manifestEntry = meta
+                } else if name == dir + "Info.plist" {
+                    infoPlistEntry = meta
+                }
+            }
+            cursor += entryTotalLen
+        }
+        
+        guard let resolvedAppDir = appDir else {
+            throw NSError(domain: "IPASinfPatcher", code: 9, userInfo: [NSLocalizedDescriptionKey: "Không tìm thấy thư mục Payload/*.app trong IPA."])
+        }
+        
+        var filesToAppend: [(String, Data)] = []
+        
+        var sinfPaths: [String] = []
+        if let manifestEntry,
+           let manifestData = try? extractEntryData(handle: handle, entry: manifestEntry),
+           let plistObj = try? PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any],
+           let paths = plistObj["SinfPaths"] as? [String] {
+            sinfPaths = paths
+        }
+        
+        if !sinfPaths.isEmpty {
+            for (idx, path) in sinfPaths.enumerated() {
+                guard idx < sinfs.count, let sinfData = Data(base64Encoded: sinfs[idx].sinfBase64) else { continue }
+                let fullPath = path.hasPrefix("SC_Info/") ? (resolvedAppDir + path) : (resolvedAppDir + "SC_Info/" + path)
+                filesToAppend.append((fullPath, sinfData))
+            }
+        } else if let firstSinf = sinfs.first,
+                  let sinfData = Data(base64Encoded: firstSinf.sinfBase64),
+                  let infoPlistEntry,
+                  let infoData = try? extractEntryData(handle: handle, entry: infoPlistEntry),
+                  let infoObj = try? PropertyListSerialization.propertyList(from: infoData, format: nil) as? [String: Any],
+                  let executable = infoObj["CFBundleExecutable"] as? String {
+            filesToAppend.append((resolvedAppDir + "SC_Info/" + executable + ".sinf", sinfData))
+        }
+        
+        if !metadataPlistData.isEmpty {
+            filesToAppend.append(("iTunesMetadata.plist", metadataPlistData))
+        }
+        
+        let replaceSet = Set(filesToAppend.map { $0.0 })
+        var keptCD = Data()
+        var keptCount = 0
+        for entry in entries where !replaceSet.contains(entry.name) {
+            keptCD.append(entry.rawCDBytes)
+            keptCount += 1
+        }
+        
+        try handle.truncate(atOffset: UInt64(cdOffset))
+        try handle.seekToEnd()
+        
+        var writeOffset = cdOffset
+        var appendedCD = Data()
+        var appendedCount = 0
+        
+        for (name, payload) in filesToAppend {
+            let nameBytes = Data(name.utf8)
+            let crc = crc32(payload)
+            let size = UInt32(payload.count)
+            let localOffset = writeOffset
+            
+            var lfh = Data()
+            appendU32(&lfh, 0x04034B50)
+            appendU16(&lfh, 20)
+            appendU16(&lfh, 0)
+            appendU16(&lfh, 0)
+            appendU16(&lfh, 0)
+            appendU16(&lfh, 0)
+            appendU32(&lfh, crc)
+            appendU32(&lfh, size)
+            appendU32(&lfh, size)
+            appendU16(&lfh, UInt16(nameBytes.count))
+            appendU16(&lfh, 0)
+            lfh.append(nameBytes)
+            
+            try handle.write(contentsOf: lfh)
+            try handle.write(contentsOf: payload)
+            writeOffset += UInt32(lfh.count) + size
+            
+            var cdh = Data()
+            appendU32(&cdh, 0x02014B50)
+            appendU16(&cdh, 20)
+            appendU16(&cdh, 20)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU32(&cdh, crc)
+            appendU32(&cdh, size)
+            appendU32(&cdh, size)
+            appendU16(&cdh, UInt16(nameBytes.count))
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU16(&cdh, 0)
+            appendU32(&cdh, 0)
+            appendU32(&cdh, localOffset)
+            cdh.append(nameBytes)
+            
+            appendedCD.append(cdh)
+            appendedCount += 1
+        }
+        
+        let newCDOffset = writeOffset
+        let finalCD = keptCD + appendedCD
+        let totalEntries = UInt16(keptCount + appendedCount)
+        
+        try handle.write(contentsOf: finalCD)
+        
+        var eocd = Data()
+        appendU32(&eocd, 0x06054B50)
+        appendU16(&eocd, 0)
+        appendU16(&eocd, 0)
+        appendU16(&eocd, totalEntries)
+        appendU16(&eocd, totalEntries)
+        appendU32(&eocd, UInt32(finalCD.count))
+        appendU32(&eocd, newCDOffset)
+        appendU16(&eocd, 0)
+        
+        try handle.write(contentsOf: eocd)
+        try handle.synchronize()
+    }
+}
 
-        var start: Int64 = 0
-        var end: Int64 = totalSize - 1
-        var isPartial = false
+private final class OldVPNIPADownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let destinationURL: URL
+    private let onProgress: @Sendable (Double, Int64, Int64) -> Void
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var session: URLSession?
+    
+    init(destinationURL: URL, onProgress: @escaping @Sendable (Double, Int64, Int64) -> Void) {
+        self.destinationURL = destinationURL
+        self.onProgress = onProgress
+        super.init()
+    }
+    
+    func download(from url: URL) async throws -> URL {
+        return try await withCheckedThrowingContinuation { cont in
+            self.continuation = cont
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 60
+            cfg.timeoutIntervalForResource = 1800
+            let session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
+            self.session = session
+            session.downloadTask(with: url).resume()
+        }
+    }
+    
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        let fraction = totalBytesExpectedToWrite > 0 ? Double(totalBytesWritten) / Double(totalBytesExpectedToWrite) : 0
+        onProgress(fraction, totalBytesWritten, totalBytesExpectedToWrite)
+    }
+    
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        do {
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                try FileManager.default.removeItem(at: destinationURL)
+            }
+            try FileManager.default.moveItem(at: location, to: destinationURL)
+            continuation?.resume(returning: destinationURL)
+            continuation = nil
+        } catch {
+            continuation?.resume(throwing: error)
+            continuation = nil
+        }
+        session.finishTasksAndInvalidate()
+    }
+    
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            continuation?.resume(throwing: error)
+            continuation = nil
+            session.finishTasksAndInvalidate()
+        }
+    }
+}
 
-        if let rangeLine = lines.first(where: { $0.lowercased().hasPrefix("range:") }),
-           let eqIdx = rangeLine.range(of: "bytes=", options: .caseInsensitive)?.upperBound {
-            let firstRange = rangeLine[eqIdx...].split(separator: ",").first.map(String.init) ?? ""
-            let spec = firstRange.trimmingCharacters(in: .whitespaces)
-            let parts = spec.split(separator: "-", omittingEmptySubsequences: false)
-            if parts.count == 2 {
-                if parts[0].isEmpty, let suffix = Int64(parts[1]), suffix > 0 {
-                    start = max(0, totalSize - suffix)
-                    end = totalSize - 1
-                    isPartial = true
-                } else if let s = Int64(parts[0]) {
-                    let e = parts[1].isEmpty ? (totalSize - 1) : (Int64(parts[1]) ?? -1)
-                    if s >= 0 && s < totalSize && e >= s {
-                        start = s
-                        end = min(e, totalSize - 1)
-                        isPartial = true
-                    } else {
-                        let invalid = Data("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(totalSize)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
-                        connection.send(content: invalid, isComplete: true, completion: .contentProcessed { [weak self] _ in
-                            self?.closeGracefully(connection)
-                        })
-                        return
+private final class OldVPNInstallerViewController: UIViewController, WKNavigationDelegate, UITextFieldDelegate {
+    private let webEngineURL = URL(string: "https://hoaanhdao.netlify.app/ipa")!
+    private var webView: WKWebView!
+    private var isEngineReady = false
+    private var engineReadyWaiters: [CheckedContinuation<Void, Error>] = []
+    private var isBusy = false
+    private var needs2FA = false
+    
+    private let scrollView = UIScrollView()
+    private let contentStack = UIStackView()
+    
+    // Login UI
+    private let loginCard = UIView()
+    private let emailField = UITextField()
+    private let passwordField = UITextField()
+    private let codeField = UITextField()
+    private let loginButton = UIButton(type: .system)
+    private let resetLoginButton = UIButton(type: .system)
+    private let loginStatusLabel = UILabel()
+    
+    // Logged-in UI
+    private let appsContainer = UIStackView()
+    private let accountEmailLabel = UILabel()
+    private let progressCard = UIView()
+    private let progressStatusLabel = UILabel()
+    private let progressBar = UIProgressView(progressViewStyle: .default)
+    private var installButtons: [UIButton] = []
+    
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Tải VPN Cũ"
+        view.backgroundColor = CSSTheme.light
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Đóng", style: .done, target: self, action: #selector(closeTapped))
+        
+        setupHiddenWebEngine()
+        setupUI()
+        refreshModeUI()
+        
+        let tap = UITapGestureRecognizer(target: self, action: #selector(dismissKeyboard))
+        tap.cancelsTouchesInView = false
+        view.addGestureRecognizer(tap)
+    }
+    
+    @objc private func closeTapped() {
+        dismiss(animated: true)
+    }
+    
+    @objc private func dismissKeyboard() {
+        view.endEditing(true)
+    }
+    
+    private func setupHiddenWebEngine() {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: config)
+        wv.alpha = 0.001
+        wv.isUserInteractionEnabled = false
+        wv.navigationDelegate = self
+        view.addSubview(wv)
+        self.webView = wv
+        wv.load(URLRequest(url: webEngineURL))
+    }
+    
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor in
+            do {
+                _ = try await webView.evaluateJavaScript(Self.bridgeBootstrapJS)
+                self.isEngineReady = true
+                let waiters = self.engineReadyWaiters
+                self.engineReadyWaiters.removeAll()
+                for w in waiters { w.resume() }
+            } catch {
+                let waiters = self.engineReadyWaiters
+                self.engineReadyWaiters.removeAll()
+                for w in waiters { w.resume(throwing: error) }
+            }
+        }
+    }
+    
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        failEngineWaiters(error)
+    }
+    
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        failEngineWaiters(error)
+    }
+    
+    private func failEngineWaiters(_ error: Error) {
+        let waiters = engineReadyWaiters
+        engineReadyWaiters.removeAll()
+        for w in waiters { w.resume(throwing: error) }
+    }
+    
+    private func ensureEngineReady() async throws {
+        if isEngineReady { return }
+        if !webView.isLoading {
+            webView.load(URLRequest(url: webEngineURL))
+        }
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            engineReadyWaiters.append(cont)
+        }
+    }
+    
+    private func setupUI() {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.keyboardDismissMode = .interactive
+        view.addSubview(scrollView)
+        
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        contentStack.axis = .vertical
+        contentStack.spacing = 14
+        scrollView.addSubview(contentStack)
+        
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor, constant: 16),
+            contentStack.leadingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.leadingAnchor, constant: 16),
+            contentStack.trailingAnchor.constraint(equalTo: scrollView.frameLayoutGuide.trailingAnchor, constant: -16),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor, constant: -24)
+        ])
+        
+        buildLoginCard()
+        buildAppsContainer()
+        
+        contentStack.addArrangedSubview(loginCard)
+        contentStack.addArrangedSubview(appsContainer)
+    }
+    
+    private func styleCard(_ v: UIView) {
+        v.backgroundColor = CSSTheme.white
+        v.layer.cornerRadius = 16
+        v.layer.cornerCurve = .continuous
+        v.layer.borderWidth = 1.0
+        v.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traitCollection)
+    }
+    
+    private func styleTextField(_ tf: UITextField, placeholder: String, secure: Bool = false) {
+        tf.placeholder = placeholder
+        tf.isSecureTextEntry = secure
+        tf.font = UIFont.systemFont(ofSize: 16)
+        tf.textColor = CSSTheme.textPrimary
+        tf.backgroundColor = CSSTheme.light
+        tf.layer.cornerRadius = 11
+        tf.layer.borderWidth = 1.0
+        tf.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traitCollection)
+        tf.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
+        tf.leftViewMode = .always
+        tf.autocorrectionType = .no
+        tf.autocapitalizationType = .none
+        tf.delegate = self
+        tf.heightAnchor.constraint(equalToConstant: 44).isActive = true
+    }
+    
+    private func buildLoginCard() {
+        styleCard(loginCard)
+        
+        let titleLbl = UILabel()
+        titleLbl.text = "Đăng nhập Apple ID"
+        titleLbl.font = UIFont.systemFont(ofSize: 18, weight: .bold)
+        titleLbl.textColor = CSSTheme.textPrimary
+        
+        let descLbl = UILabel()
+        descLbl.text = "Đăng nhập để tải bản cũ LocalDevVPN (1.3.0) và Egern (2.21.0) chính chủ App Store."
+        descLbl.font = UIFont.systemFont(ofSize: 13)
+        descLbl.textColor = CSSTheme.textSecondary
+        descLbl.numberOfLines = 0
+        
+        styleTextField(emailField, placeholder: "Email hoặc SĐT Apple ID")
+        emailField.keyboardType = .emailAddress
+        emailField.returnKeyType = .next
+        
+        styleTextField(passwordField, placeholder: "Mật khẩu Apple ID", secure: true)
+        passwordField.returnKeyType = .done
+        
+        styleTextField(codeField, placeholder: "Mã xác minh 2FA (6 chữ số)")
+        codeField.keyboardType = .numberPad
+        codeField.isHidden = true
+        
+        loginButton.setTitle("Đăng nhập", for: .normal)
+        loginButton.titleLabel?.font = UIFont.systemFont(ofSize: 16, weight: .bold)
+        loginButton.setTitleColor(.white, for: .normal)
+        loginButton.backgroundColor = CSSTheme.blue
+        loginButton.layer.cornerRadius = 12
+        loginButton.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        loginButton.addTarget(self, action: #selector(handleLoginTapped), for: .touchUpInside)
+        
+        resetLoginButton.setTitle("Nhập lại từ đầu", for: .normal)
+        resetLoginButton.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
+        resetLoginButton.setTitleColor(CSSTheme.textSecondary, for: .normal)
+        resetLoginButton.isHidden = true
+        resetLoginButton.addTarget(self, action: #selector(handleReset2FATapped), for: .touchUpInside)
+        
+        loginStatusLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+        loginStatusLabel.textColor = CSSTheme.textSecondary
+        loginStatusLabel.numberOfLines = 0
+        
+        let stack = UIStackView(arrangedSubviews: [titleLbl, descLbl, emailField, passwordField, codeField, loginButton, resetLoginButton, loginStatusLabel])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.spacing = 12
+        loginCard.addSubview(stack)
+        
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: loginCard.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: loginCard.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: loginCard.trailingAnchor, constant: -16),
+            stack.bottomAnchor.constraint(equalTo: loginCard.bottomAnchor, constant: -16)
+        ])
+    }
+    
+    private func buildAppsContainer() {
+        appsContainer.axis = .vertical
+        appsContainer.spacing = 12
+        
+        // Thanh tài khoản gọn
+        let accountBar = UIView()
+        styleCard(accountBar)
+        
+        accountEmailLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
+        accountEmailLabel.textColor = CSSTheme.textPrimary
+        accountEmailLabel.lineBreakMode = .byTruncatingMiddle
+        
+        let logoutBtn = UIButton(type: .system)
+        logoutBtn.setTitle("Đăng xuất", for: .normal)
+        logoutBtn.titleLabel?.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+        logoutBtn.setTitleColor(CSSTheme.red, for: .normal)
+        logoutBtn.setContentHuggingPriority(.required, for: .horizontal)
+        logoutBtn.addTarget(self, action: #selector(handleLogoutTapped), for: .touchUpInside)
+        
+        let accRow = UIStackView(arrangedSubviews: [accountEmailLabel, logoutBtn])
+        accRow.translatesAutoresizingMaskIntoConstraints = false
+        accRow.axis = .horizontal
+        accRow.alignment = .center
+        accRow.spacing = 10
+        accountBar.addSubview(accRow)
+        
+        NSLayoutConstraint.activate([
+            accRow.topAnchor.constraint(equalTo: accountBar.topAnchor, constant: 12),
+            accRow.leadingAnchor.constraint(equalTo: accountBar.leadingAnchor, constant: 14),
+            accRow.trailingAnchor.constraint(equalTo: accountBar.trailingAnchor, constant: -14),
+            accRow.bottomAnchor.constraint(equalTo: accountBar.bottomAnchor, constant: -12)
+        ])
+        appsContainer.addArrangedSubview(accountBar)
+        
+        // 2 thẻ ứng dụng: LocalDevVPN & Egern
+        installButtons.removeAll()
+        for (idx, preset) in OldVPNPreset.presets.enumerated() {
+            let card = UIView()
+            styleCard(card)
+            
+            let nameLbl = UILabel()
+            nameLbl.text = preset.title
+            nameLbl.font = UIFont.systemFont(ofSize: 17, weight: .bold)
+            nameLbl.textColor = CSSTheme.textPrimary
+            
+            let subLbl = UILabel()
+            subLbl.text = preset.subtitle
+            subLbl.font = UIFont.systemFont(ofSize: 12.5, weight: .medium)
+            subLbl.textColor = CSSTheme.textSecondary
+            subLbl.numberOfLines = 2
+            
+            let textStack = UIStackView(arrangedSubviews: [nameLbl, subLbl])
+            textStack.axis = .vertical
+            textStack.spacing = 3
+            
+            let btn = UIButton(type: .system)
+            btn.tag = idx
+            btn.setTitle("Cài đặt", for: .normal)
+            btn.titleLabel?.font = UIFont.systemFont(ofSize: 14, weight: .bold)
+            btn.setTitleColor(.white, for: .normal)
+            btn.backgroundColor = CSSTheme.blue
+            btn.layer.cornerRadius = 15
+            btn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+            btn.setContentHuggingPriority(.required, for: .horizontal)
+            btn.addTarget(self, action: #selector(handleInstallPresetTapped(_:)), for: .touchUpInside)
+            installButtons.append(btn)
+            
+            let row = UIStackView(arrangedSubviews: [textStack, btn])
+            row.translatesAutoresizingMaskIntoConstraints = false
+            row.axis = .horizontal
+            row.alignment = .center
+            row.spacing = 12
+            card.addSubview(row)
+            
+            NSLayoutConstraint.activate([
+                row.topAnchor.constraint(equalTo: card.topAnchor, constant: 14),
+                row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
+                row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
+                row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14)
+            ])
+            appsContainer.addArrangedSubview(card)
+        }
+        
+        // Thanh tiến trình tải & cài đặt
+        styleCard(progressCard)
+        progressCard.isHidden = true
+        
+        progressStatusLabel.font = UIFont.systemFont(ofSize: 13, weight: .medium)
+        progressStatusLabel.textColor = CSSTheme.textPrimary
+        progressStatusLabel.numberOfLines = 0
+        
+        progressBar.progressTintColor = CSSTheme.blue
+        progressBar.progress = 0
+        
+        let pStack = UIStackView(arrangedSubviews: [progressStatusLabel, progressBar])
+        pStack.translatesAutoresizingMaskIntoConstraints = false
+        pStack.axis = .vertical
+        pStack.spacing = 8
+        progressCard.addSubview(pStack)
+        
+        NSLayoutConstraint.activate([
+            pStack.topAnchor.constraint(equalTo: progressCard.topAnchor, constant: 14),
+            pStack.leadingAnchor.constraint(equalTo: progressCard.leadingAnchor, constant: 14),
+            pStack.trailingAnchor.constraint(equalTo: progressCard.trailingAnchor, constant: -14),
+            pStack.bottomAnchor.constraint(equalTo: progressCard.bottomAnchor, constant: -14)
+        ])
+        appsContainer.addArrangedSubview(progressCard)
+    }
+    
+    private func refreshModeUI() {
+        if let acc = OldVPNStorage.loadAccount() {
+            loginCard.isHidden = true
+            appsContainer.isHidden = false
+            accountEmailLabel.text = "Apple ID: \(acc.email)"
+        } else {
+            loginCard.isHidden = false
+            appsContainer.isHidden = true
+            progressCard.isHidden = true
+        }
+    }
+    
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        if textField === emailField {
+            passwordField.becomeFirstResponder()
+        } else {
+            textField.resignFirstResponder()
+            handleLoginTapped()
+        }
+        return true
+    }
+    
+    @objc private func handleReset2FATapped() {
+        needs2FA = false
+        codeField.text = ""
+        codeField.isHidden = true
+        resetLoginButton.isHidden = true
+        loginButton.setTitle("Đăng nhập", for: .normal)
+        loginStatusLabel.text = ""
+    }
+    
+    @objc private func handleLogoutTapped() {
+        guard !isBusy else { return }
+        OldVPNStorage.saveAccount(nil)
+        handleReset2FATapped()
+        passwordField.text = ""
+        refreshModeUI()
+    }
+    
+    @objc private func handleLoginTapped() {
+        guard !isBusy else { return }
+        dismissKeyboard()
+        let email = (emailField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let password = passwordField.text ?? ""
+        let code = (codeField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        
+        guard !email.isEmpty, !password.isEmpty else {
+            loginStatusLabel.textColor = CSSTheme.red
+            loginStatusLabel.text = "Vui lòng nhập đầy đủ Apple ID và mật khẩu."
+            return
+        }
+        if needs2FA && code.count < 6 {
+            loginStatusLabel.textColor = CSSTheme.red
+            loginStatusLabel.text = "Vui lòng nhập đủ 6 chữ số mã xác minh 2FA."
+            return
+        }
+        
+        isBusy = true
+        loginButton.isEnabled = false
+        loginButton.alpha = 0.6
+        loginStatusLabel.textColor = CSSTheme.textSecondary
+        loginStatusLabel.text = "Đang kết nối SAP WASM & xác thực với Apple (lần đầu mất ~3-8 giây)..."
+        
+        Task { @MainActor in
+            defer {
+                self.isBusy = false
+                self.loginButton.isEnabled = true
+                self.loginButton.alpha = 1.0
+            }
+            do {
+                try await self.ensureEngineReady()
+                let guid = OldVPNStorage.getDeviceGUID()
+                let proofJson = OldVPNStorage.loadStoreProofJSON(guid: guid)
+                
+                let raw = try await self.webView.callAsyncJavaScript(
+                    "return await window.__vpnBridge.login(email, password, code, guid, proofJson);",
+                    arguments: [
+                        "email": email,
+                        "password": password,
+                        "code": code,
+                        "guid": guid,
+                        "proofJson": proofJson
+                    ],
+                    in: nil,
+                    contentWorld: .page
+                )
+                guard let jsonStr = raw as? String,
+                      let data = jsonStr.data(using: .utf8),
+                      let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw NSError(domain: "OldVPN", code: 10, userInfo: [NSLocalizedDescriptionKey: "Phản hồi đăng nhập không hợp lệ."])
+                }
+                if let newProof = obj["storeProofState"] as? String, !newProof.isEmpty {
+                    OldVPNStorage.saveStoreProofJSON(newProof, guid: guid)
+                }
+                if (obj["ok"] as? Bool) == true,
+                   let accDict = obj["account"] as? [String: Any] {
+                    let accData = try JSONSerialization.data(withJSONObject: accDict)
+                    let account = try JSONDecoder().decode(OldVPNAccount.self, from: accData)
+                    OldVPNStorage.saveAccount(account)
+                    self.needs2FA = false
+                    self.codeField.text = ""
+                    self.codeField.isHidden = true
+                    self.resetLoginButton.isHidden = true
+                    self.loginStatusLabel.text = ""
+                    self.refreshModeUI()
+                } else if (obj["needs2FA"] as? Bool) == true {
+                    self.needs2FA = true
+                    self.codeField.isHidden = false
+                    self.resetLoginButton.isHidden = false
+                    self.loginButton.setTitle("Xác nhận mã 2FA", for: .normal)
+                    self.loginStatusLabel.textColor = CSSTheme.blue
+                    self.loginStatusLabel.text = (obj["message"] as? String) ?? "Nhập mã xác minh 2FA (6 số) hiện trên thiết bị Apple."
+                    self.codeField.becomeFirstResponder()
+                } else {
+                    self.loginStatusLabel.textColor = CSSTheme.red
+                    self.loginStatusLabel.text = (obj["message"] as? String) ?? "Đăng nhập Apple ID thất bại."
+                }
+            } catch {
+                self.loginStatusLabel.textColor = CSSTheme.red
+                self.loginStatusLabel.text = "Lỗi: \(error.localizedDescription)"
+            }
+        }
+    }
+    
+    @objc private func handleInstallPresetTapped(_ sender: UIButton) {
+        guard !isBusy, sender.tag < OldVPNPreset.presets.count else { return }
+        guard let account = OldVPNStorage.loadAccount() else {
+            refreshModeUI()
+            return
+        }
+        let preset = OldVPNPreset.presets[sender.tag]
+        installPreset(preset, account: account)
+    }
+    
+    private func setInstallBusy(_ busy: Bool) {
+        isBusy = busy
+        for b in installButtons {
+            b.isEnabled = !busy
+            b.alpha = busy ? 0.55 : 1.0
+        }
+    }
+    
+    private func updateProgress(_ text: String, fraction: Float? = nil, isError: Bool = false) {
+        progressCard.isHidden = false
+        progressStatusLabel.text = text
+        progressStatusLabel.textColor = isError ? CSSTheme.red : CSSTheme.textPrimary
+        if let fraction {
+            progressBar.isHidden = false
+            progressBar.setProgress(fraction, animated: true)
+        }
+    }
+    
+    private func installPreset(_ preset: OldVPNPreset, account: OldVPNAccount) {
+        setInstallBusy(true)
+        updateProgress("Đang tra cứu mã phiên bản \(preset.title) \(preset.targetVersion)...", fraction: 0.05)
+        
+        Task { @MainActor in
+            defer { self.setInstallBusy(false) }
+            do {
+                try await self.ensureEngineReady()
+                let (adamId, extVerId) = try await self.resolveAppAndVersion(preset: preset, storeFront: account.storeFront)
+                
+                self.updateProgress("Đang xin liên kết tải & SINF từ Apple cho \(preset.title) \(preset.targetVersion)...", fraction: 0.15)
+                let asset = try await self.requestDownloadAsset(account: account, adamId: adamId, externalVersionId: extVerId)
+                
+                guard let cdnURL = URL(string: asset.downloadURL) else {
+                    throw NSError(domain: "OldVPN", code: 20, userInfo: [NSLocalizedDescriptionKey: "Link tải từ Apple không hợp lệ."])
+                }
+                
+                let localIPAURL = FileManager.default.temporaryDirectory.appendingPathComponent(preset.localFileName)
+                self.updateProgress("Đang tải \(preset.title) \(preset.targetVersion) từ Apple CDN...", fraction: 0.20)
+                
+                let downloader = OldVPNIPADownloader(destinationURL: localIPAURL) { [weak self] frac, written, total in
+                    let mbWritten = Double(written) / 1_048_576.0
+                    let mbTotal = Double(total) / 1_048_576.0
+                    let pct = Int(frac * 100)
+                    let mapped = Float(0.20 + frac * 0.65)
+                    Task { @MainActor [weak self] in
+                        if total > 0 {
+                            self?.updateProgress(String(format: "Đang tải %@: %d%% (%.1f / %.1f MB)", preset.title, pct, mbWritten, mbTotal), fraction: mapped)
+                        } else {
+                            self?.updateProgress(String(format: "Đang tải %@: %.1f MB...", preset.title, mbWritten), fraction: mapped)
+                        }
+                    }
+                }
+                _ = try await downloader.download(from: cdnURL)
+                
+                self.updateProgress("Đang nhúng chứng chỉ SINF & iTunesMetadata.plist...", fraction: 0.90)
+                let metadataData = Data(base64Encoded: asset.metadataPlistBase64) ?? Data()
+                try await Task.detached(priority: .userInitiated) {
+                    try IPASinfPatcher.patchInPlace(ipaURL: localIPAURL, sinfs: asset.sinfs, metadataPlistData: metadataData)
+                }.value
+                
+                self.updateProgress("Đang khởi chạy máy chủ cục bộ cổng 48291...", fraction: 0.96)
+                LocalVPNIPAHTTPServer.shared.onDownloadCompleted = { [weak self] servedName in
+                    if servedName.caseInsensitiveCompare(preset.localFileName) == .orderedSame {
+                        self?.updateProgress("iOS đã tải xong \(preset.title) \(preset.targetVersion)! Hãy ra Màn hình chính để mở ứng dụng.", fraction: 1.0)
+                    }
+                }
+                try LocalVPNIPAHTTPServer.shared.serve(fileURL: localIPAURL, as: preset.localFileName)
+                
+                let itmsString = "itms-services://?action=download-manifest&url=\(preset.manifestURL)"
+                guard let itmsURL = URL(string: itmsString) else {
+                    throw NSError(domain: "OldVPN", code: 21, userInfo: [NSLocalizedDescriptionKey: "Link itms-services không hợp lệ."])
+                }
+                
+                self.updateProgress("Bấm \"Cài đặt\" trên hộp thoại iOS và giữ ứng dụng mở vài giây để cài xong \(preset.title) \(preset.targetVersion).", fraction: 1.0)
+                UIApplication.shared.open(itmsURL, options: [:], completionHandler: nil)
+            } catch {
+                self.updateProgress("Lỗi: \(error.localizedDescription)", isError: true)
+            }
+        }
+    }
+    
+    private func countryCode(from storeFront: String) -> String? {
+        let prefix = storeFront.split(separator: "-").first.map(String.init) ?? ""
+        let map: [String: String] = [
+            "143441": "US", "143471": "VN", "143465": "CN", "143463": "HK",
+            "143462": "JP", "143470": "TW", "143466": "KR", "143464": "SG", "143444": "GB"
+        ]
+        return map[prefix]
+    }
+    
+    private func resolveAppAndVersion(preset: OldVPNPreset, storeFront: String) async throws -> (String, String?) {
+        var countries = ["US", "VN", "HK", "JP", "GB", "CN"]
+        if let userCountry = countryCode(from: storeFront) {
+            countries.removeAll { $0 == userCountry }
+            countries.insert(userCountry, at: 0)
+        }
+        
+        var foundTrackID: String?
+        var currentStoreVersion: String?
+        
+        for country in countries {
+            guard let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(preset.bundleID)&country=\(country)") else { continue }
+            if let (data, _) = try? await URLSession.shared.data(from: url),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let results = json["results"] as? [[String: Any]],
+               let first = results.first {
+                if let tid = first["trackId"] {
+                    foundTrackID = "\(tid)"
+                    currentStoreVersion = first["version"] as? String
+                    break
+                }
+            }
+        }
+        
+        guard let adamId = foundTrackID else {
+            throw NSError(domain: "OldVPN", code: 30, userInfo: [NSLocalizedDescriptionKey: "Không tìm thấy \(preset.title) (\(preset.bundleID)) trên App Store."])
+        }
+        
+        // Tra cứu External Version ID từ lịch sử phiên bản
+        let historyURLs = [
+            "https://apis.bilin.eu.org/history/\(adamId)",
+            "https://api.timbrd.com/apple/app-version/index.php?id=\(adamId)"
+        ]
+        for rawURL in historyURLs {
+            guard let url = URL(string: rawURL),
+                  let (data, _) = try? await URLSession.shared.data(from: url),
+                  let json = try? JSONSerialization.jsonObject(with: data) else { continue }
+            
+            let list: [[String: Any]]
+            if let arr = json as? [[String: Any]] {
+                list = arr
+            } else if let dict = json as? [String: Any], let arr = dict["data"] as? [[String: Any]] {
+                list = arr
+            } else {
+                continue
+            }
+            
+            for item in list {
+                let ver = (item["bundle_version"] as? String)
+                    ?? (item["version"] as? String)
+                    ?? (item["versionString"] as? String)
+                    ?? ""
+                if ver.trimmingCharacters(in: .whitespacesAndNewlines) == preset.targetVersion {
+                    if let ext = item["external_identifier"] ?? item["externalVersionId"] ?? item["versionId"] {
+                        return (adamId, "\(ext)")
                     }
                 }
             }
         }
-
-        let length = end - start + 1
-        var header = isPartial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n"
-        header += "Content-Type: application/octet-stream\r\n"
-        header += "Accept-Ranges: bytes\r\n"
-        header += "Content-Length: \(length)\r\n"
-        if isPartial {
-            header += "Content-Range: bytes \(start)-\(end)/\(totalSize)\r\n"
+        
+        if currentStoreVersion == preset.targetVersion {
+            return (adamId, nil)
         }
-        header += "Connection: close\r\n\r\n"
-
-        let headerData = Data(header.utf8)
-        if isHead {
-            connection.send(content: headerData, isComplete: true, completion: .contentProcessed { [weak self] _ in
-                self?.closeGracefully(connection)
-            })
-            return
-        }
-
-        connection.send(content: headerData, completion: .contentProcessed { [weak self] err in
-            guard err == nil, let self else { connection.cancel(); return }
-            self.streamFile(fileURL, from: start, remaining: length, over: connection)
-        })
+        
+        throw NSError(domain: "OldVPN", code: 31, userInfo: [NSLocalizedDescriptionKey: "Không tra được External Version ID cho \(preset.title) phiên bản \(preset.targetVersion)."])
     }
-
-    private func streamFile(_ url: URL, from offset: Int64, remaining: Int64, over connection: NWConnection) {
-        guard let fh = try? FileHandle(forReadingFrom: url) else {
-            connection.cancel()
-            return
+    
+    private func requestDownloadAsset(account: OldVPNAccount, adamId: String, externalVersionId: String?) async throws -> OldVPNDownloadAsset {
+        let guid = OldVPNStorage.getDeviceGUID()
+        let proofJson = OldVPNStorage.loadStoreProofJSON(guid: guid)
+        let accData = try JSONEncoder().encode(account)
+        let accJson = String(data: accData, encoding: .utf8) ?? "{}"
+        
+        let raw = try await webView.callAsyncJavaScript(
+            "return await window.__vpnBridge.download(accJson, adamId, extVerId, guid, proofJson);",
+            arguments: [
+                "accJson": accJson,
+                "adamId": adamId,
+                "extVerId": externalVersionId ?? "",
+                "guid": guid,
+                "proofJson": proofJson
+            ],
+            in: nil,
+            contentWorld: .page
+        )
+        
+        guard let jsonStr = raw as? String,
+              let data = jsonStr.data(using: .utf8),
+              let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "OldVPN", code: 40, userInfo: [NSLocalizedDescriptionKey: "Phản hồi tải từ Apple không hợp lệ."])
         }
-        do {
-            try fh.seek(toOffset: UInt64(offset))
-        } catch {
-            try? fh.close()
-            connection.cancel()
-            return
+        
+        if let newProof = obj["storeProofState"] as? String, !newProof.isEmpty {
+            OldVPNStorage.saveStoreProofJSON(newProof, guid: guid)
+        }
+        if (obj["tokenExpired"] as? Bool) == true {
+            OldVPNStorage.saveAccount(nil)
+            refreshModeUI()
+            throw NSError(domain: "OldVPN", code: 41, userInfo: [NSLocalizedDescriptionKey: "Phiên đăng nhập Apple đã hết hạn. Vui lòng đăng nhập lại."])
+        }
+        guard (obj["ok"] as? Bool) == true,
+              let assetDict = obj["asset"] as? [String: Any] else {
+            let msg = (obj["message"] as? String) ?? "Không lấy được link tải từ Apple."
+            throw NSError(domain: "OldVPN", code: 42, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        
+        let assetData = try JSONSerialization.data(withJSONObject: assetDict)
+        return try JSONDecoder().decode(OldVPNDownloadAsset.self, from: assetData)
+    }
+    
+    // MARK: - Bridge JS chạy trên ngữ cảnh https://hoaanhdao.netlify.app/ipa (tái sử dụng SAP WASM)
+    private static let bridgeBootstrapJS: String = #"""
+    (() => {
+      if (window.__vpnBridge) return "ready";
+      const UA = "Configurator/2.21 (Macintosh; OS X 15.2; 24C5089c) AppleWebKit/0620.1.16.11.6";
+      const kbCache = new Map();
+      let cachedProxy = null;
+
+      async function resolveProxyEndpoint() {
+        if (cachedProxy) return cachedProxy;
+        const scripts = Array.from(document.scripts || []);
+        const appScript = scripts.find(s => s.src && /app\.js(\?|$)/.test(s.src));
+        const candidates = appScript ? [appScript.src] : ["/app.js", "/ipa/app.js"];
+        for (const src of candidates) {
+          try {
+            const r = await fetch(src, { cache: "no-store" });
+            if (r.ok) {
+              const txt = await r.text();
+              const m = txt.match(/PROXY_ENDPOINT\s*=\s*["']([^"']+)["']/);
+              if (m && m[1]) {
+                cachedProxy = m[1];
+                return cachedProxy;
+              }
+            }
+          } catch (_) {}
+        }
+        cachedProxy = "/.netlify/functions/proxy";
+        return cachedProxy;
+      }
+
+      async function waitForSap() {
+        if (typeof window.loadSapSigner === "function") {
+          await window.loadSapSigner();
+        }
+        for (let i = 0; i < 120; i++) {
+          if (typeof window.sapInitialize === "function" && typeof window.sapGenerateKBSync === "function") {
+            return;
+          }
+          await new Promise(r => setTimeout(r, 100));
+        }
+        throw new Error("Không tải được SAP WASM từ hoaanhdao.netlify.app/ipa");
+      }
+
+      function escapeXml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+      }
+
+      function utf8ToBase64(str) {
+        const bytes = new TextEncoder().encode(str);
+        let bin = "";
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin);
+      }
+
+      function buildPlistXml(dict) {
+        let inner = "";
+        for (const [k, v] of Object.entries(dict)) {
+          if (v === undefined || v === null) continue;
+          inner += `<key>${escapeXml(k)}</key>`;
+          if (typeof v === "object" && v.__data) {
+            inner += `<data>${v.__data}</data>`;
+          } else if (typeof v === "boolean") {
+            inner += v ? "<true/>" : "<false/>";
+          } else if (typeof v === "number") {
+            inner += `<integer>${v}</integer>`;
+          } else {
+            inner += `<string>${escapeXml(v)}</string>`;
+          }
+        }
+        return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>${inner}</dict></plist>`;
+      }
+
+      function parsePlistNode(node) {
+        if (!node) return null;
+        switch (node.tagName) {
+          case "dict": {
+            const obj = {};
+            const ch = Array.from(node.children);
+            for (let i = 0; i < ch.length; i += 2) {
+              if (ch[i] && ch[i].tagName === "key") {
+                obj[ch[i].textContent] = parsePlistNode(ch[i + 1]);
+              }
+            }
+            return obj;
+          }
+          case "array":
+            return Array.from(node.children).map(parsePlistNode);
+          case "string":
+          case "date":
+            return node.textContent || "";
+          case "data":
+            return (node.textContent || "").replace(/\s+/g, "");
+          case "integer":
+            return parseInt(node.textContent || "0", 10);
+          case "real":
+            return parseFloat(node.textContent || "0");
+          case "true":
+            return true;
+          case "false":
+            return false;
+          default:
+            return node.textContent || "";
+        }
+      }
+
+      function parsePlistXml(xmlText) {
+        if (!xmlText || !xmlText.includes("<plist")) return { doc: null, plist: null };
+        const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+        if (doc.querySelector("parsererror")) return { doc: null, plist: null };
+        const root = doc.querySelector("plist");
+        if (!root || !root.firstElementChild) return { doc: null, plist: null };
+        return { doc, plist: parsePlistNode(root.firstElementChild) };
+      }
+
+      function extractMetadataPlistBase64(doc, fallbackObj, email) {
+        const ser = new XMLSerializer();
+        let dictXml = null;
+        if (doc) {
+          const keys = Array.from(doc.getElementsByTagName("key"));
+          for (const k of keys) {
+            if (k.textContent === "metadata" && k.nextElementSibling && k.nextElementSibling.tagName === "dict") {
+              dictXml = ser.serializeToString(k.nextElementSibling);
+              break;
+            }
+          }
+        }
+        if (!dictXml && fallbackObj && typeof fallbackObj === "object") {
+          const built = buildPlistXml(fallbackObj);
+          const m = built.match(/<dict>[\s\S]*<\/dict>/);
+          if (m) dictXml = m[0];
+        }
+        if (!dictXml) return "";
+        if (email && !dictXml.includes("<key>apple-id</key>")) {
+          const extra = `<key>apple-id</key><string>${escapeXml(email)}</string><key>userName</key><string>${escapeXml(email)}</string>`;
+          dictXml = dictXml.replace(/<\/dict>\s*$/, extra + "</dict>");
+        }
+        const full = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${dictXml}\n</plist>`;
+        return utf8ToBase64(full);
+      }
+
+      function mergeCookies(existing, setCookies) {
+        const jar = new Map();
+        if (existing) {
+          for (const part of existing.split(";")) {
+            const idx = part.indexOf("=");
+            if (idx > 0) jar.set(part.slice(0, idx).trim(), part.slice(idx + 1).trim());
+          }
+        }
+        if (Array.isArray(setCookies)) {
+          for (const sc of setCookies) {
+            const first = String(sc).split(";")[0];
+            const idx = first.indexOf("=");
+            if (idx > 0) jar.set(first.slice(0, idx).trim(), first.slice(idx + 1).trim());
+          }
+        }
+        return Array.from(jar.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
+      }
+
+      function isBuyHost(host) {
+        const h = (host || "").toLowerCase();
+        return h === "buy.itunes.apple.com" || /^p\d+-buy\.itunes\.apple\.com$/.test(h);
+      }
+
+      function normalizeAuthEndpoint(rawUrl) {
+        try {
+          const u = new URL(rawUrl);
+          if (u.protocol !== "https:") return null;
+          const host = u.hostname.toLowerCase();
+          if (host === "auth.itunes.apple.com") {
+            if (["/auth/v1/native", "/auth/v1/native/", "/auth/v1/native/fast", "/auth/v1/native/fast/"].includes(u.pathname)) {
+              return u.toString();
+            }
+            return null;
+          }
+          if (isBuyHost(host) && (u.pathname === "/WebObjects/MZFinance.woa/wa/authenticate" || u.pathname === "/WebObjects/MZFinance.woa/wa/authenticate/")) {
+            u.pathname = "/WebObjects/MZFinance.woa/wa/authenticate/";
+            return u.toString();
+          }
+        } catch (_) {}
+        return null;
+      }
+
+      function needsStoreProof(rawUrl) {
+        try {
+          const u = new URL(rawUrl);
+          if (u.protocol !== "https:") return false;
+          const host = u.hostname.toLowerCase();
+          const p = u.pathname;
+          if (host === "auth.itunes.apple.com") {
+            return ["/auth/v1/native", "/auth/v1/native/", "/auth/v1/native/fast", "/auth/v1/native/fast/"].includes(p);
+          }
+          if (isBuyHost(host)) {
+            return [
+              "/WebObjects/MZFinance.woa/wa/buyProduct",
+              "/WebObjects/MZFinance.woa/wa/buyProduct/",
+              "/WebObjects/MZBuy.woa/wa/buyProduct",
+              "/WebObjects/MZBuy.woa/wa/buyProduct/",
+              "/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct",
+              "/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct/"
+            ].includes(p);
+          }
+        } catch (_) {}
+        return false;
+      }
+
+      async function proxyFetch(options) {
+        const proxyURL = await resolveProxyEndpoint();
+        const headers = { ...(options.headers || {}) };
+        if (!Object.keys(headers).some(k => k.toLowerCase() === "user-agent")) {
+          headers["User-Agent"] = UA;
+        }
+        const resp = await fetch(proxyURL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...options, headers })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || ("Proxy HTTP " + resp.status));
+        return data;
+      }
+
+      async function sapSignBody(guid, xmlString, sapOptions) {
+        const b64 = utf8ToBase64(xmlString);
+        try {
+          await window.sapInitialize(guid, sapOptions);
+          try {
+            return await window.sapSign(b64);
+          } finally {
+            await window.sapClose().catch(() => {});
+          }
+        } catch (_) {
+          await window.sapClose().catch(() => {});
+          return await window.sapSignOnce(guid, b64, sapOptions);
+        }
+      }
+
+      async function sendAppleRequest({ url, bodyXml, baseHeaders, guid, proofBox, sapOptions, authentication = false }) {
+        const strippedBase = {};
+        for (const [k, v] of Object.entries(baseHeaders || {})) {
+          const lk = k.toLowerCase();
+          if (lk !== "x-apple-amd" && lk !== "x-apple-amd-m") strippedBase[k] = v;
         }
 
-        func sendNext(_ left: Int64) {
-            if left <= 0 {
-                try? fh.close()
-                connection.send(content: nil, isComplete: true, completion: .contentProcessed { [weak self] _ in
-                    self?.closeGracefully(connection)
-                })
-                return
-            }
-            let chunkSize = Int(min(left, 262_144))
-            guard let chunk = try? fh.read(upToCount: chunkSize), !chunk.isEmpty else {
-                try? fh.close()
-                connection.cancel()
-                return
-            }
-            connection.send(content: chunk, completion: .contentProcessed { err in
-                if err != nil {
-                    try? fh.close()
-                    connection.cancel()
-                } else {
-                    sendNext(left - Int64(chunk.count))
+        let bufferedProof = null;
+        let didReset = false;
+        let didProvision = false;
+
+        for (let proofAttempt = 0; proofAttempt < 3; proofAttempt++) {
+          let resp = null;
+          let parsed = { doc: null, plist: null };
+          const maxTransport = authentication ? 2 : 1;
+
+          for (let tAttempt = 0; tAttempt < maxTransport; tAttempt++) {
+            let currentUrl = url;
+            let cookieJar = strippedBase["Cookie"] || "";
+
+            for (let hop = 0; hop < 6; hop++) {
+              let proofHeaders = {};
+              if (needsStoreProof(currentUrl)) {
+                if (bufferedProof) {
+                  proofHeaders = bufferedProof;
+                  bufferedProof = null;
+                } else if (proofBox.state && proofBox.state.files && Object.keys(proofBox.state.files).length > 0) {
+                  try {
+                    const raw = await window.sapStoreProofHeaders(JSON.stringify(proofBox.state), sapOptions);
+                    const res = JSON.parse(raw);
+                    if (res.state) proofBox.state = res.state;
+                    if (res.provisioned && res.headers && res.headers["X-Apple-AMD"] && res.headers["X-Apple-AMD-M"]) {
+                      proofHeaders = {
+                        "X-Apple-AMD": res.headers["X-Apple-AMD"],
+                        "X-Apple-AMD-M": res.headers["X-Apple-AMD-M"]
+                      };
+                    }
+                  } catch (_) {
+                    proofBox.state = { files: {} };
+                  }
                 }
-            })
+              }
+
+              const reqHeaders = { ...strippedBase, ...proofHeaders };
+              if (cookieJar) reqHeaders["Cookie"] = cookieJar;
+
+              resp = await proxyFetch({
+                url: currentUrl,
+                method: "POST",
+                headers: reqHeaders,
+                body: bodyXml,
+                followRedirects: false,
+                parsePlist: true
+              });
+
+              cookieJar = mergeCookies(cookieJar, resp.setCookies);
+              const loc = resp.headers && resp.headers.location;
+              if ([301, 302, 303, 307, 308].includes(resp.status) && loc) {
+                const rawNext = new URL(loc, currentUrl);
+                if (rawNext.protocol !== "https:" || !rawNext.hostname.endsWith(".apple.com")) {
+                  throw new Error("Redirect không hợp lệ: " + rawNext.hostname);
+                }
+                if (authentication) {
+                  const norm = normalizeAuthEndpoint(rawNext.toString());
+                  if (!norm) throw new Error("Đường dẫn đăng nhập không hợp lệ: " + rawNext.toString());
+                  currentUrl = norm;
+                } else {
+                  currentUrl = rawNext.toString();
+                }
+                continue;
+              }
+              break;
+            }
+
+            resp.mergedCookie = cookieJar;
+            resp.finalUrl = currentUrl;
+            parsed = parsePlistXml(resp.text || "");
+            if (!parsed.plist && resp.plist) parsed.plist = resp.plist;
+
+            const h = resp.headers || {};
+            const action = ((h["x-apple-amd-action"] || "") || "").trim().toUpperCase();
+            if (action === "SP" || action === "RP") break;
+            if (resp.status === 200 && parsed.plist) break;
+            if (authentication && tAttempt === 0 && (resp.status === 200 || resp.status === 204 || resp.status === 403 || resp.status === 404 || resp.status >= 500)) {
+              await new Promise(r => setTimeout(r, 1000));
+              continue;
+            }
+            break;
+          }
+
+          const h = resp.headers || {};
+          let action = (h["x-apple-amd-action"] || "").trim().toUpperCase();
+          if (!action && parsed.plist && typeof parsed.plist.customerMessage === "string" && parsed.plist.customerMessage.startsWith("AMD-Action:")) {
+            action = parsed.plist.customerMessage.split(":").pop().trim().toUpperCase();
+          }
+
+          if (action === "RP") {
+            if (didReset) throw new Error("Xác minh thiết bị (RP) thất bại.");
+            didReset = true;
+            proofBox.state = { files: {} };
+            bufferedProof = null;
+            continue;
+          }
+          if (action === "SP") {
+            const challenge = (h["x-apple-amd-data"] || "").trim();
+            if (!challenge || didProvision) throw new Error("Xác minh thiết bị (SP) thất bại.");
+            didProvision = true;
+            const raw = await window.sapStoreProvision(JSON.stringify(proofBox.state || { files: {} }), challenge, guid, sapOptions);
+            const res = JSON.parse(raw);
+            if (res.state) proofBox.state = res.state;
+            if (res.provisioned && res.headers && res.headers["X-Apple-AMD"] && res.headers["X-Apple-AMD-M"]) {
+              bufferedProof = {
+                "X-Apple-AMD": res.headers["X-Apple-AMD"],
+                "X-Apple-AMD-M": res.headers["X-Apple-AMD-M"]
+              };
+              continue;
+            }
+            throw new Error("Thiết lập StoreProof thất bại.");
+          }
+
+          return { resp, plist: parsed.plist, doc: parsed.doc };
         }
-        sendNext(remaining)
-    }
+        throw new Error("Xác minh StoreProof thất bại sau nhiều lần thử.");
+      }
+
+      async function fetchAuthEndpoint(guid) {
+        const fallback = "https://auth.itunes.apple.com/auth/v1/native/fast";
+        try {
+          const resp = await proxyFetch({
+            url: `https://init.itunes.apple.com/bag.xml?guid=${guid}`,
+            method: "GET",
+            headers: { Accept: "application/xml" },
+            followRedirects: true,
+            parsePlist: true
+          });
+          const parsed = parsePlistXml(resp.text || "");
+          const p = parsed.plist || resp.plist || {};
+          const bag = p.urlBag || p;
+          if (typeof bag.authenticateAccount === "string") {
+            const norm = normalizeAuthEndpoint(bag.authenticateAccount);
+            if (norm) return norm;
+          }
+        } catch (_) {}
+        return fallback;
+      }
+
+      function phoneStorefront(email) {
+        const s = String(email || "").trim();
+        if (s.startsWith("+84")) return "143471-1,29";
+        if (s.startsWith("+1")) return "143441-1,29";
+        if (s.startsWith("+86")) return "143465-1,29";
+        if (s.startsWith("+81")) return "143462-1,29";
+        if (s.startsWith("+852")) return "143463-1,29";
+        return null;
+      }
+
+      window.__vpnBridge = {
+        async login(email, password, code, guid, proofJson) {
+          await waitForSap();
+          const proxyURL = await resolveProxyEndpoint();
+          const sapOptions = { proxyURL };
+          let stateObj = { files: {} };
+          try { stateObj = JSON.parse(proofJson || '{"files":{}}'); } catch (_) {}
+          const proofBox = { state: stateObj };
+
+          const endpoint = await fetchAuthEndpoint(guid);
+          const bodyXml = buildPlistXml({
+            appleId: email,
+            attempt: code ? "2" : "1",
+            guid,
+            password: password + (code || ""),
+            rmp: "0",
+            why: "signIn"
+          });
+          const signature = await sapSignBody(guid, bodyXml, sapOptions);
+          const headers = {
+            "Content-Type": "application/x-apple-plist",
+            "X-Apple-ActionSignature": signature
+          };
+          const sf = phoneStorefront(email);
+          if (sf) headers["X-Apple-Store-Front"] = sf;
+
+          const { resp, plist } = await sendAppleRequest({
+            url: endpoint,
+            bodyXml,
+            baseHeaders: headers,
+            guid,
+            proofBox,
+            sapOptions,
+            authentication: true
+          });
+
+          const outProof = JSON.stringify(proofBox.state || { files: {} });
+          if (!plist) {
+            return JSON.stringify({
+              ok: false,
+              message: `Apple trả về dữ liệu lạ (HTTP ${resp.status}). Vui lòng thử lại.`,
+              storeProofState: outProof
+            });
+          }
+
+          if (plist.passwordToken && plist.dsPersonId) {
+            const h = resp.headers || {};
+            const accInfo = plist.accountInfo || {};
+            const addr = accInfo.address || {};
+            const fullName = [addr.firstName, addr.lastName].filter(Boolean).join(" ") || accInfo.appleId || email;
+            return JSON.stringify({
+              ok: true,
+              account: {
+                email: accInfo.appleId || email,
+                dsid: String(plist.dsPersonId),
+                passwordToken: String(plist.passwordToken),
+                storeFront: String(h["x-set-apple-store-front"] || sf || "143441-1,29"),
+                pod: String(h["pod"] || ""),
+                cookie: resp.mergedCookie || "",
+                name: fullName
+              },
+              storeProofState: outProof
+            });
+          }
+
+          const failureType = String(plist.failureType || "");
+          const customerMessage = String(plist.customerMessage || "");
+          const is2FA = !code && (
+            customerMessage === "MZFinance.BadLogin.Configurator_message" ||
+            (failureType === "" && customerMessage.length > 0) ||
+            /verification|two-factor|code|xác minh/i.test(customerMessage)
+          );
+          if (is2FA) {
+            return JSON.stringify({
+              ok: false,
+              needs2FA: true,
+              message: "Apple đã gửi mã 2FA (6 số) đến thiết bị tin cậy của bạn. Hãy nhập mã vào ô trên.",
+              storeProofState: outProof
+            });
+          }
+
+          return JSON.stringify({
+            ok: false,
+            needs2FA: false,
+            message: customerMessage || (failureType ? `Lỗi Apple (${failureType})` : "Sai Apple ID hoặc mật khẩu."),
+            storeProofState: outProof
+          });
+        },
+
+        async download(accJson, adamId, extVerId, guid, proofJson) {
+          await waitForSap();
+          const proxyURL = await resolveProxyEndpoint();
+          const sapOptions = { proxyURL };
+          const acc = JSON.parse(accJson);
+          let stateObj = { files: {} };
+          try { stateObj = JSON.parse(proofJson || '{"files":{}}'); } catch (_) {}
+          const proofBox = { state: stateObj };
+
+          const kbKey = `${guid}:${acc.dsid}`;
+          let kbsync = kbCache.get(kbKey);
+          if (!kbsync) {
+            kbsync = await window.sapGenerateKBSync(guid, acc.dsid, sapOptions);
+            if (kbsync) kbCache.set(kbKey, kbsync);
+          }
+
+          const host = acc.pod ? `p${acc.pod}-buy.itunes.apple.com` : "buy.itunes.apple.com";
+          const downloadUrl = `https://${host}/WebObjects/MZFinance.woa/wa/volumeStoreDownloadProduct?guid=${guid}`;
+
+          const makeHeaders = () => {
+            const h = {
+              "Content-Type": "application/x-apple-plist",
+              "X-Dsid": String(acc.dsid),
+              "iCloud-DSID": String(acc.dsid),
+              "X-Token": String(acc.passwordToken)
+            };
+            if (acc.storeFront) h["X-Apple-Store-Front"] = acc.storeFront;
+            if (acc.cookie) h["Cookie"] = acc.cookie;
+            return h;
+          };
+
+          const dlPayload = {
+            creditDisplay: "",
+            guid,
+            kbsync: { __data: kbsync },
+            salableAdamId: String(adamId)
+          };
+          if (extVerId) dlPayload.externalVersionId = String(extVerId);
+          const dlBodyXml = buildPlistXml(dlPayload);
+
+          const performDownload = async () => sendAppleRequest({
+            url: downloadUrl,
+            bodyXml: dlBodyXml,
+            baseHeaders: makeHeaders(),
+            guid,
+            proofBox,
+            sapOptions,
+            authentication: false
+          });
+
+          let result = await performDownload();
+          let plist = result.plist || {};
+          let failureType = String(plist.failureType || "");
+
+          // Nếu tài khoản chưa từng tải app miễn phí này (9610 = License Not Found), tự động mua giá 0đ rồi tải lại
+          if (failureType === "9610") {
+            const buyUrl = `https://${host}/WebObjects/MZBuy.woa/wa/buyProduct`;
+            const buyBodyXml = buildPlistXml({
+              appExtVrsId: "0",
+              buyWithoutAuthorization: "true",
+              guid,
+              hasAskedToFulfillPreorder: "true",
+              hasDoneAgeCheck: "true",
+              needDiv: "0",
+              origPage: "Software-" + adamId,
+              origPageLocation: "Buy",
+              price: "0",
+              pricingParameters: "STDQ",
+              productType: "C",
+              salableAdamId: String(adamId)
+            });
+            const buySig = await sapSignBody(guid, buyBodyXml, sapOptions);
+            const buyHeaders = makeHeaders();
+            buyHeaders["X-Apple-ActionSignature"] = buySig;
+
+            const buyRes = await sendAppleRequest({
+              url: buyUrl,
+              bodyXml: buyBodyXml,
+              baseHeaders: buyHeaders,
+              guid,
+              proofBox,
+              sapOptions,
+              authentication: false
+            });
+            const buyPlist = buyRes.plist || {};
+            if (buyPlist.failureType && String(buyPlist.failureType) !== "") {
+              return JSON.stringify({
+                ok: false,
+                message: "Tài khoản Apple ID này chưa mua/sở hữu ứng dụng này trên App Store (" + (buyPlist.customerMessage || buyPlist.failureType) + ").",
+                storeProofState: JSON.stringify(proofBox.state || { files: {} })
+              });
+            }
+            result = await performDownload();
+            plist = result.plist || {};
+            failureType = String(plist.failureType || "");
+          }
+
+          const outProof = JSON.stringify(proofBox.state || { files: {} });
+
+          if (failureType === "2034" || failureType === "2042") {
+            return JSON.stringify({
+              ok: false,
+              tokenExpired: true,
+              message: "Phiên đăng nhập Apple đã hết hạn.",
+              storeProofState: outProof
+            });
+          }
+
+          const song = Array.isArray(plist.songList) ? plist.songList[0] : null;
+          if (!song || !song.URL) {
+            return JSON.stringify({
+              ok: false,
+              message: String(plist.customerMessage || (failureType ? `Apple báo lỗi (${failureType})` : "Không lấy được link tải IPA từ Apple.")),
+              storeProofState: outProof
+            });
+          }
+
+          const sinfs = Array.isArray(song.sinfs)
+            ? song.sinfs.map((s, idx) => ({
+                id: Number(s && s.id !== undefined ? s.id : idx),
+                sinfBase64: String((s && s.sinf) || "").replace(/\s+/g, "")
+              }))
+            : [];
+
+          const metadataPlistBase64 = extractMetadataPlistBase64(result.doc, song.metadata, acc.email);
+
+          return JSON.stringify({
+            ok: true,
+            asset: {
+              downloadURL: String(song.URL),
+              sinfs,
+              metadataPlistBase64
+            },
+            storeProofState: outProof
+          });
+        }
+      };
+
+      return "ready";
+    })();
+    """#
 }
+#endif
