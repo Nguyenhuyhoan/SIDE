@@ -373,7 +373,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
 
         let leaveDeadline = Date().addingTimeInterval(1.5)
         while !tracker.didResignActive && Date() < leaveDeadline {
-            await sleep(0.08)
+            await sleep(0.05)
         }
 
         if tracker.didResignActive {
@@ -381,7 +381,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
             while Date() < returnDeadline {
                 let isActive = await MainActor.run { UIApplication.shared.applicationState == .active }
                 if tracker.didBecomeActiveAfterResign && isActive { break }
-                await sleep(0.12)
+                await sleep(0.06)
             }
         }
         return true
@@ -397,14 +397,14 @@ public final class CellularRefreshManager: @unchecked Sendable {
         }
 
         let isAutomated = AutomatedExecutionScope.hasActiveAutomatedSession
-        let settleDelay: TimeInterval = isAutomated ? 0.08 : 0.25
-        let pollInterval: TimeInterval = isAutomated ? 0.15 : 0.4
+        let pollInterval: TimeInterval = isAutomated ? 0.10 : 0.12
+        var attempt = 0
 
         while !Task.isCancelled && Date() < deadline {
+            attempt += 1
             await minimuxer.network.refreshEndpoint()
-            if (try? await fetchUDID(forceLive: true)) != nil {
-                await sleep(settleDelay)
-                debugLog("[CellularRefreshManager] Minimuxer live lockdown connection is ready.")
+            if (try? await fetchUDID(forceLive: true, allowInternalRetry: attempt == 1)) != nil {
+                debugLog("[CellularRefreshManager] Minimuxer live lockdown connection is ready (attempt \(attempt)).")
                 return true
             }
             await sleep(pollInterval)
@@ -419,7 +419,7 @@ public final class CellularRefreshManager: @unchecked Sendable {
         debugLog("[CellularRefreshManager] Resetting Minimuxer session for LocalDevVPN...")
         resetRemotePairingPortResolveThrottle()
         try? await minimuxerStop()
-        let stopCooldown: TimeInterval = AutomatedExecutionScope.hasActiveAutomatedSession ? 0.12 : 0.35
+        let stopCooldown: TimeInterval = AutomatedExecutionScope.hasActiveAutomatedSession ? 0.10 : 0.12
         await sleep(stopCooldown)
         guard !Task.isCancelled else { return false }
         return await waitForMinimuxerReady(timeout: timeout)
@@ -447,11 +447,21 @@ public final class CellularRefreshManager: @unchecked Sendable {
 
         let dropDeadline = Date().addingTimeInterval(5.0)
         while Self.hasActiveCellularInterface() && Date() < dropDeadline {
-            await sleep(0.2)
+            await sleep(0.08)
         }
 
-        let customDelay = turnOffDataBaseDelayOverride ?? 1.0
-        await sleep(max(1.0, customDelay) + addOnDelay)
+        let postDropDelay = (turnOffDataBaseDelayOverride ?? 0.25) + addOnDelay
+        if postDropDelay > 0 {
+            await sleep(postDropDelay)
+        }
+
+        resetRemotePairingPortResolveThrottle()
+        await minimuxer.network.refreshEndpoint()
+        if case .success(true) = await minimuxer.core.isReady(withNetworkCheck: false),
+           (try? await fetchUDID(forceLive: true, allowInternalRetry: false)) != nil {
+            debugLog("[CellularRefreshManager] Minimuxer already live after cellular drop; skipping redundant restart.")
+            return true
+        }
 
         _ = await resetAndPrepareMinimuxer(timeout: 8.0)
         return true
@@ -461,11 +471,11 @@ public final class CellularRefreshManager: @unchecked Sendable {
     public func turnOnDataIfNeeded(addOnDelay: TimeInterval = 0) async -> Bool {
         guard !isShortcutTwoStageMode, didTurnOffData else { return false }
 
-        for _ in 0..<15 {
+        for _ in 0..<25 {
             if await MainActor.run(body: { UIApplication.shared.applicationState == .active }) {
                 break
             }
-            await sleep(0.15)
+            await sleep(0.06)
         }
 
         didTurnOffData = false
