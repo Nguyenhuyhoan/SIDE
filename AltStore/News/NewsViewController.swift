@@ -3107,25 +3107,20 @@ struct SystemCheckDashboardView: SwiftUI.View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                    HStack(spacing: 4) {
-                        SwiftUI.Text("Xem")
-                            .font(.system(size: 13, weight: .heavy))
-                        SwiftUI.Image(systemName: "chevron.down")
-                            .font(.system(size: 10.5, weight: .black))
-                            .rotationEffect(.degrees(isVpnShortcutsExpanded ? 180 : 0))
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7.5)
-                    .background(
-                        LinearGradient(
-                            colors: [CSSTheme.green, CSSTheme.green.opacity(0.84)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+                    SwiftUI.Text("Xem")
+                        .font(.system(size: 13, weight: .heavy))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7.5)
+                        .background(
+                            LinearGradient(
+                                colors: [CSSTheme.green, CSSTheme.green.opacity(0.84)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
                         )
-                    )
-                    .foregroundColor(.white)
-                    .clipShape(Capsule())
-                    .shadow(color: CSSTheme.green.opacity(0.28), radius: 5, x: 0, y: 3)
+                        .foregroundColor(.white)
+                        .clipShape(Capsule())
+                        .shadow(color: CSSTheme.green.opacity(0.28), radius: 5, x: 0, y: 3)
                 }
                 .padding(12)
                 .contentShape(Rectangle())
@@ -3147,29 +3142,19 @@ struct SystemCheckDashboardView: SwiftUI.View {
                             SwiftUI.Text("Hướng dẫn tải 2 ứng dụng VPN")
                                 .font(.system(size: 13.5, weight: .heavy, design: .rounded))
                                 .foregroundColor(CSSTheme.primary)
-
-                            Spacer(minLength: 4)
-
-                            HStack(spacing: 3) {
-                                SwiftUI.Text("Thu gọn")
-                                    .font(.system(size: 11, weight: .bold))
-                                SwiftUI.Image(systemName: "chevron.up")
-                                    .font(.system(size: 10, weight: .bold))
-                            }
-                            .foregroundColor(CSSTheme.subText)
                         }
 
-                        SwiftUI.Text("• Chuyển qua tab **“Ứng dụng”** để tải trực tiếp **LocalDevVPN (1.3.0)** và **Egern (2.21.0)** từ App Store bằng Apple ID của bạn.")
+                        SwiftUI.Text("• Chuyển qua tab **“Ứng dụng”** để tải trực tiếp **LocalDevVPN** đã xoá khỏi AppStore và **Egern** bản cũ hỗ trợ loopback **2.21.0** bằng Apple ID của bạn.")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(CSSTheme.pureBlack)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        SwiftUI.Text("• **LocalDevVPN**: Cài xong mở ứng dụng, bật VPN và nhận phím tắt bên dưới để dùng ngay.")
+                        SwiftUI.Text("• **LocalDevVPN**: Cài xong có thể dùng luôn không cần cấu hình.")
                             .font(.system(size: 12.8, weight: .medium))
                             .foregroundColor(CSSTheme.subText)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        SwiftUI.Text("• **Egern**: Sau khi cài xong cần tải tệp cấu hình **Egern.yaml** rồi nhập hồ sơ trong Egern (**+** → **Nhập hồ sơ** → chọn **Egern.yaml** → tab **Phân tích** → **Bắt đầu**).")
+                        SwiftUI.Text("• **Egern**: Sau khi cài xong nhấn vào **“Chi tiết Egern”** để xem hướng dẫn cách cấu hình.")
                             .font(.system(size: 12.8, weight: .medium))
                             .foregroundColor(CSSTheme.subText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -3887,7 +3872,6 @@ struct EgernSetupGuidePageView: SwiftUI.View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 20) {
                     headerBanner
-                    whyEgernCard
                     step1DownloadCard
                     step2SaveYamlFileCard
                     step3ImportProfileCard
@@ -3901,7 +3885,7 @@ struct EgernSetupGuidePageView: SwiftUI.View {
     }
 
     private var headerBanner: some SwiftUI.View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .center, spacing: 7) {
             HStack(spacing: 8) {
                 ZStack {
                     Circle().fill(CSSTheme.pinkOrbGradient).frame(width: 28, height: 28)
@@ -3909,31 +3893,21 @@ struct EgernSetupGuidePageView: SwiftUI.View {
                     SwiftUI.Image(systemName: "shield.lefthalf.filled.badge.checkmark").font(.system(size: 13, weight: .bold)).foregroundColor(.white)
                 }
                 SwiftUI.Text("Hướng dẫn Egern VPN").font(.system(size: 18, weight: .heavy, design: .rounded)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.75)
-                Spacer(minLength: 0)
             }
-            SwiftUI.Text("Giải pháp thay thế chính thức cho LocalDevVPN để làm mới ứng dụng qua 4G")
-                .font(.system(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.95)).fixedSize(horizontal: false, vertical: true)
+            SwiftUI.Text("Giải pháp phụ thay thế cho LocalDevVPN để làm mới ứng dụng qua 4G")
+                .font(.system(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.95)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
         .padding(.horizontal, 14).padding(.vertical, 13)
         .background(RoundedRectangle(cornerRadius: CSSTheme.cornerRadius, style: .continuous).fill(CSSTheme.heroGradient))
         .overlay(RoundedRectangle(cornerRadius: CSSTheme.cornerRadius, style: .continuous).stroke(SwiftUI.Color.white.opacity(0.34), lineWidth: 1.15))
         .shadow(color: CSSTheme.primary.opacity(0.24), radius: 12, x: 0, y: 6)
     }
 
-    private var whyEgernCard: some SwiftUI.View {
-        SkySectionCard(title: "VÌ SAO DÙNG EGERN VPN?", icon: "info.circle.fill", color: CSSTheme.secondary) {
-            guideBox {
-                stepLine("Hiện tại bạn có thể tải trực tiếp cả **LocalDevVPN (1.3.0)** và **Egern (2.21.0)** ngay tại tab **“Ứng dụng”** bằng tài khoản Apple của mình.", size: 14)
-                stepLine("Bên cạnh LocalDevVPN, **Egern VPN** kết hợp tệp cấu hình **Egern.yaml** là giải pháp thay thế và dự phòng hoàn hảo — gọn nhẹ, miễn phí, ổn định để tạo kết nối nội bộ giúp SideStore làm mới ứng dụng mượt mà qua cả Wi-Fi lẫn 4G.", size: 14, color: CSSTheme.subText)
-            }
-        }
-    }
-
     private var step1DownloadCard: some SwiftUI.View {
         SkySectionCard(title: "BƯỚC 1: TẢI EGERN BẢN CŨ (2.21.0)", icon: "1.circle.fill", color: CSSTheme.primary) {
             guideBox {
-                stepLine("⚠️ Phiên bản **Egern** mới nhất trên App Store đã loại bỏ tính năng Loopback, nên bạn không tải bản mới từ App Store.", size: 14, weight: .semibold, color: CSSTheme.red)
+                stepLine("⚠️ Phiên bản **Egern** mới nhất trên App Store đã loại bỏ tính năng Loopback, nên bạn hãy tải bản cũ hỗ trợ loopback theo hướng dẫn dưới này.", size: 14, weight: .semibold, color: CSSTheme.red)
                 stepLine("1. Chuyển qua tab **“Ứng dụng”** để tải trực tiếp **Egern bản cũ (2.21.0)** bằng Apple ID của bạn.", size: 14)
                 stepLine("2. Sau khi cài xong, mở **Egern** lên để vào tới **màn hình chính** của ứng dụng.", size: 14, color: CSSTheme.subText)
             }
