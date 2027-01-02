@@ -1013,7 +1013,6 @@ private struct SettingsAnisetteSheetView: SwiftUI.View {
     @State private var customServerInput: String = ""
     @State private var customInputError: String? = nil
     @State private var filterMode: SettingsAnisetteFilterMode = .all
-    @Environment(\.dismiss) private var dismiss
     var onDismiss: (() -> Void)? = nil
 
     private let customServerPrefix = "Máy chủ tùy chỉnh"
@@ -1119,15 +1118,7 @@ private struct SettingsAnisetteSheetView: SwiftUI.View {
                             .font(.system(size: 17, weight: .bold))
                             .foregroundColor(CSSTheme.suiPrimary)
                     }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    SwiftUI.Button("Xong") {
-                        vm.cancelBackgroundTasks()
-                        onDismiss?()
-                        dismiss()
-                    }
-                    .font(.headline)
-                    .foregroundColor(CSSTheme.suiPrimary)
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
             .task {
@@ -1574,7 +1565,6 @@ private struct SettingsPairingSheetView: SwiftUI.View {
     @State private var didPressInstallPairing = false
     @State private var showDeleteConfirmAlert = false
 
-    @Environment(\.dismiss) private var dismiss
     var onDismiss: (() -> Void)? = nil
 
     private var installedPairingURLForExport: URL? {
@@ -1624,19 +1614,9 @@ private struct SettingsPairingSheetView: SwiftUI.View {
                             .font(.system(size: 16.5, weight: .bold))
                             .foregroundColor(CSSTheme.suiPrimary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    SwiftUI.Button("Xong") {
-                        if wirelessVM.isAdvertising {
-                            wirelessVM.togglePairing()
-                        }
-                        SettingsPairingKeepAliveManager.shared.setKeepAlive(false)
-                        onDismiss?()
-                        dismiss()
-                    }
-                    .font(.headline)
-                    .foregroundColor(CSSTheme.suiPrimary)
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
             .onDisappear {
@@ -2140,8 +2120,6 @@ final class SettingsViewController: UITableViewController
     private var heroGradientLayer: CAGradientLayer?
     private weak var footerThanksCard: UIView?
 
-    private var floatingBackButton: UIButton?
-
     private static var inlineBadgeImageCache: [String: UIImage] = [:]
 
     @IBOutlet private var betaTrackLabel: UILabel!
@@ -2263,6 +2241,20 @@ final class SettingsViewController: UITableViewController
         super.viewDidLayoutSubviews()
         if let heroHeader = self.tableView.tableHeaderView,
            let heroCard = heroHeader.subviews.first {
+            let targetWidth = self.tableView.bounds.width
+            if targetWidth > 0 {
+                let fittingSize = heroHeader.systemLayoutSizeFitting(
+                    CGSize(width: targetWidth, height: UIView.layoutFittingCompressedSize.height),
+                    withHorizontalFittingPriority: .required,
+                    verticalFittingPriority: .fittingSizeLevel
+                )
+                let targetHeight = ceil(fittingSize.height)
+                if abs(heroHeader.frame.height - targetHeight) > 1.0 || abs(heroHeader.frame.width - targetWidth) > 1.0 {
+                    heroHeader.frame = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
+                    self.tableView.tableHeaderView = heroHeader
+                }
+            }
+            heroHeader.layoutIfNeeded()
             self.heroGradientLayer?.frame = heroCard.bounds
         }
         self.enforceUniformCardBackgroundOnAccountRows()
@@ -2305,6 +2297,10 @@ final class SettingsViewController: UITableViewController
         return super.shouldPerformSegue(withIdentifier: identifier, sender: sender)
     }
 
+    override func show(_ vc: UIViewController, sender: Any?) {
+        self.presentAsModalSheet(vc)
+    }
+
     override func prepare(for segue: UIStoryboardSegue, sender: Any?) {
         let controller = segue.destination
         controller.title = nil
@@ -2312,6 +2308,7 @@ final class SettingsViewController: UITableViewController
         #if !os(tvOS)
         controller.navigationItem.largeTitleDisplayMode = .never
         #endif
+        controller.overrideUserInterfaceStyle = SettingsAppearanceMode.current.interfaceStyle
 
         if segue.identifier == "anisetteServers" || segue.identifier == "developerServices" || segue.identifier == "profileManagement" || segue.identifier == "certificateManagement" || segue.identifier == "diagnostics" {
             self.show(controller, sender: nil)
@@ -2329,59 +2326,6 @@ extension SettingsViewController: UINavigationControllerDelegate {
         #if !os(tvOS)
         viewController.navigationItem.largeTitleDisplayMode = .never
         #endif
-
-        let isRoot = (viewController === navigationController.viewControllers.first)
-        updateFloatingBackButton(in: navigationController, show: !isRoot)
-    }
-
-    private func updateFloatingBackButton(in nav: UINavigationController, show: Bool) {
-        if !show && self.floatingBackButton == nil {
-            return
-        }
-
-        if self.floatingBackButton == nil {
-            let btn = UIButton(type: .system)
-            btn.translatesAutoresizingMaskIntoConstraints = false
-
-            let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)
-            btn.setImage(UIImage(systemName: "chevron.left", withConfiguration: config), for: .normal)
-            btn.tintColor = CSSTheme.blue
-            btn.backgroundColor = CSSTheme.white.withAlphaComponent(0.95)
-
-            btn.layer.cornerRadius = 17
-            btn.layer.borderWidth = 1.1
-            btn.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traitCollection)
-            btn.layer.shadowColor = UIColor.black.cgColor
-            btn.layer.shadowOffset = CGSize(width: 0, height: 2)
-            btn.layer.shadowRadius = 6
-            btn.layer.shadowOpacity = 0.18
-
-            btn.addTarget(self, action: #selector(handleFloatingBackTap), for: .touchUpInside)
-            nav.view.addSubview(btn)
-
-            NSLayoutConstraint.activate([
-                btn.leadingAnchor.constraint(equalTo: nav.view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-                btn.topAnchor.constraint(equalTo: nav.view.safeAreaLayoutGuide.topAnchor, constant: 6),
-                btn.widthAnchor.constraint(equalToConstant: 34),
-                btn.heightAnchor.constraint(equalToConstant: 34)
-            ])
-
-            self.floatingBackButton = btn
-        }
-
-        guard let btn = self.floatingBackButton else { return }
-        btn.backgroundColor = CSSTheme.white.withAlphaComponent(0.95)
-        btn.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traitCollection)
-        nav.view.bringSubviewToFront(btn)
-
-        UIView.animate(withDuration: 0.2) {
-            btn.alpha = show ? 1.0 : 0.0
-            btn.isHidden = !show
-        }
-    }
-
-    @objc private func handleFloatingBackTap() {
-        self.navigationController?.popViewController(animated: true)
     }
 }
 
@@ -2429,11 +2373,6 @@ private extension SettingsViewController {
             footerLabel.attributedText = getVersionAttributedString()
         }
         self.versionLabel?.attributedText = getVersionAttributedString()
-
-        if let backBtn = self.floatingBackButton {
-            backBtn.backgroundColor = CSSTheme.white.withAlphaComponent(0.95)
-            backBtn.layer.borderColor = CSSTheme.cg(CSSTheme.border, for: traitCollection)
-        }
 
         self.tableView.reloadData()
         self.restoreVisibleCellsCardBackground()
@@ -2490,7 +2429,8 @@ private extension SettingsViewController {
     }
 
     private func setupCSSHeroBanner() {
-        let headerContainer = UIView(frame: CGRect(x: 0, y: 0, width: self.tableView.bounds.width, height: 112))
+        let targetWidth = self.tableView.bounds.width > 0 ? self.tableView.bounds.width : UIScreen.main.bounds.width
+        let headerContainer = UIView(frame: CGRect(x: 0, y: 0, width: targetWidth, height: 92))
         headerContainer.backgroundColor = .clear
 
         let heroCard = UIView()
@@ -2589,8 +2529,17 @@ private extension SettingsViewController {
 
             subLabel.topAnchor.constraint(equalTo: titleStack.bottomAnchor, constant: 6),
             subLabel.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 14),
-            subLabel.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -14)
+            subLabel.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -14),
+            subLabel.bottomAnchor.constraint(equalTo: heroCard.bottomAnchor, constant: -14)
         ])
+
+        headerContainer.layoutIfNeeded()
+        let fittingSize = headerContainer.systemLayoutSizeFitting(
+            CGSize(width: targetWidth, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        headerContainer.frame = CGRect(x: 0, y: 0, width: targetWidth, height: ceil(fittingSize.height))
 
         heroCard.alpha = 0
         heroCard.transform = CGAffineTransform(translationX: 0, y: -10)
@@ -3729,10 +3678,41 @@ private extension SettingsViewController
             self?.restoreVisibleCellsCardBackground()
         }
     }
+
+    private func presentAsModalSheet(_ viewController: UIViewController) {
+        guard self.presentedViewController == nil else { return }
+
+        let sheetNav: UINavigationController
+        if let existingNav = viewController as? UINavigationController {
+            sheetNav = existingNav
+        } else {
+            sheetNav = UINavigationController(rootViewController: viewController)
+        }
+
+        sheetNav.delegate = self
+        sheetNav.setNavigationBarHidden(true, animated: false)
+        viewController.title = nil
+        viewController.navigationItem.title = nil
+        #if !os(tvOS)
+        viewController.navigationItem.largeTitleDisplayMode = .never
+        #endif
+        viewController.overrideUserInterfaceStyle = SettingsAppearanceMode.current.interfaceStyle
+        sheetNav.overrideUserInterfaceStyle = SettingsAppearanceMode.current.interfaceStyle
+        sheetNav.modalPresentationStyle = .pageSheet
+        sheetNav.isModalInPresentation = false
+        sheetNav.presentationController?.delegate = self
+
+        self.present(sheetNav, animated: true) { [weak self] in
+            self?.restoreVisibleCellsCardBackground()
+        }
+    }
 }
 
 extension SettingsViewController: UIAdaptivePresentationControllerDelegate {
     func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        if let nav = presentationController.presentedViewController as? UINavigationController {
+            nav.setViewControllers([], animated: false)
+        }
         self.restoreVisibleCellsCardBackground()
     }
 }
@@ -4141,19 +4121,21 @@ extension SettingsViewController
                 let vc = UIHostingController(rootView: SideJITServerConfigView())
                 vc.title = nil
                 vc.overrideUserInterfaceStyle = SettingsAppearanceMode.current.interfaceStyle
-                self.navigationController?.pushViewController(vc, animated: true)
+                self.presentAsModalSheet(vc)
 
             case .certificateManagement:
-                let vc = UIHostingController(rootView: CertificatesView(presentingViewController: self))
+                let nav = UINavigationController()
+                let vc = UIHostingController(rootView: CertificatesView(presentingViewController: nav))
                 vc.title = nil
                 vc.overrideUserInterfaceStyle = SettingsAppearanceMode.current.interfaceStyle
-                self.prepare(for: UIStoryboardSegue(identifier: "certificateManagement", source: self, destination: vc), sender: nil)
+                nav.setViewControllers([vc], animated: false)
+                self.presentAsModalSheet(nav)
 
             case .userCustomizations:
                 let vc = UIHostingController(rootView: UserCustomizationsView())
                 vc.title = nil
                 vc.overrideUserInterfaceStyle = SettingsAppearanceMode.current.interfaceStyle
-                self.prepare(for: UIStoryboardSegue(identifier: "diagnostics", source: self, destination: vc), sender: nil)
+                self.presentAsModalSheet(vc)
 
             case .clearCache:
                 self.clearCache()
