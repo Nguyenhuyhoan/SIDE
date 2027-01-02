@@ -219,7 +219,7 @@ class MyAppsViewController: UICollectionViewController
     private var heroLiveContainerButton: UIButton?
     private var heroDoctorButton: UIButton?
     private var floatingBackButton: UIButton?
-    private let heroTopSpace: CGFloat = 136.0
+    private let heroTopSpace: CGFloat = 118.0
     
     private var _imagePickerInstalledApp: InstalledApp?
     private var _viewDidAppear = false
@@ -562,8 +562,7 @@ extension MyAppsViewController: UINavigationControllerDelegate, UIGestureRecogni
         #endif
         
         let isRoot = (viewController === navigationController.viewControllers.first)
-        let isDiagnosticScreen = (viewController is SystemDiagnosticViewController)
-        updateFloatingBackButton(in: navigationController, show: !isRoot && !isDiagnosticScreen)
+        updateFloatingBackButton(in: navigationController, show: !isRoot)
     }
     
     private func updateFloatingBackButton(in nav: UINavigationController, show: Bool) {
@@ -892,13 +891,9 @@ private extension MyAppsViewController {
     @objc func openSystemDiagnostic(_ sender: UIButton) {
         animateButtonBounce(sender)
         let diagnosticVC = SystemDiagnosticViewController()
-        if let nav = self.navigationController {
-            nav.pushViewController(diagnosticVC, animated: true)
-        } else {
-            let nav = UINavigationController(rootViewController: diagnosticVC)
-            nav.modalPresentationStyle = .pageSheet
-            self.present(nav, animated: true)
-        }
+        let nav = UINavigationController(rootViewController: diagnosticVC)
+        nav.modalPresentationStyle = .pageSheet
+        self.present(nav, animated: true)
     }
     
     @objc func openOldVPNInstaller(_ sender: UIButton) {
