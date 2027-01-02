@@ -234,13 +234,6 @@ struct CertificatesView: View {
                 .listStyle(.insetGrouped)
                 #endif
                 .modifier(ClearListBackgroundModifier())
-                .refreshable {
-                    await withCheckedContinuation { continuation in
-                        viewModel.loadCertificates(presentingViewController: presentingViewController, isPullToRefresh: true) {
-                            continuation.resume()
-                        }
-                    }
-                }
             }
             
             if viewModel.isLoading { LoadingOverlay() }
