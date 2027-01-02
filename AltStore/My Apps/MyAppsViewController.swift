@@ -3247,7 +3247,7 @@ extension MyAppsViewController
             self.refresh(installedApp)
         }
         
-        let resignAction = UIAction(title: "Ký lại chứng chỉ", image: UIImage(systemName: "signature")) { (action) in
+        let resignAction = UIAction(title: "Ký lại", image: UIImage(systemName: "signature")) { (action) in
             self.resign(installedApp)
         }
         
@@ -3406,7 +3406,7 @@ extension MyAppsViewController
         if ProfileManager.shared.getAssignedProfile(for: installedApp.bundleIdentifier) != nil || installedApp.certificateSerialNumber != nil {
             profileSubmenuActions.append(resetProfileAction)
         }
-        let profileMenu = UIMenu(title: "Hồ sơ cấu hình (Profile)", image: UIImage(systemName: "doc.plaintext"), children: profileSubmenuActions)
+        let profileMenu = UIMenu(title: "Hồ sơ cấu hình", image: UIImage(systemName: "doc.plaintext"), children: profileSubmenuActions)
         
         if installedApp.resignedBundleIdentifier.isAltStoreAppID
         {
