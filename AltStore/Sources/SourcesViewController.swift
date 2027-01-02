@@ -2061,6 +2061,8 @@ private final class GuidesHeroHeaderView: UIView {
         }
         titleLabel.textColor = SourcesCSSTheme.white
         titleLabel.textAlignment = .center
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.85
         titleLabel.layer.shadowColor = UIColor.black.cgColor
         titleLabel.layer.shadowOffset = CGSize(width: 0, height: 2)
         titleLabel.layer.shadowRadius = 4
@@ -2071,11 +2073,11 @@ private final class GuidesHeroHeaderView: UIView {
 
         let subLabel = UILabel()
         subLabel.translatesAutoresizingMaskIntoConstraints = false
-        subLabel.text = "Cẩm nang khắc phục sự cố do cộng đồng mạng chia sẻ"
+        subLabel.text = "Cẩm nang khắc phục sự cố sưu tầm trên cộng đồng"
         subLabel.font = UIFont.systemFont(ofSize: 13.5, weight: .semibold)
         subLabel.textColor = SourcesCSSTheme.white.withAlphaComponent(0.96)
         subLabel.textAlignment = .center
-        subLabel.numberOfLines = 2
+        subLabel.numberOfLines = 0
 
         heroClipView.addSubview(titleStack)
         heroClipView.addSubview(subLabel)
@@ -2097,6 +2099,8 @@ private final class GuidesHeroHeaderView: UIView {
         sectionTitleLabel.translatesAutoresizingMaskIntoConstraints = false
         sectionTitleLabel.text = "TỔNG HỢP CÁC DANH MỤC"
         sectionTitleLabel.textColor = SourcesCSSTheme.blue
+        sectionTitleLabel.adjustsFontSizeToFitWidth = true
+        sectionTitleLabel.minimumScaleFactor = 0.85
         if let roundedSecDesc = UIFont.systemFont(ofSize: 15, weight: .heavy).fontDescriptor.withDesign(.rounded) {
             sectionTitleLabel.font = UIFont(descriptor: roundedSecDesc, size: 15)
         } else {
@@ -2112,6 +2116,7 @@ private final class GuidesHeroHeaderView: UIView {
         countBadgeButton.layer.cornerRadius = 11
         countBadgeButton.layer.masksToBounds = true
         countBadgeButton.isUserInteractionEnabled = false
+        countBadgeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         countBadgeGradient.colors = [SourcesCSSTheme.blue.cgColor, SourcesCSSTheme.purple.cgColor]
         countBadgeGradient.startPoint = CGPoint(x: 0, y: 0.5)
@@ -2127,8 +2132,7 @@ private final class GuidesHeroHeaderView: UIView {
         NSLayoutConstraint.activate([
             heroCard.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 16),
             heroCard.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
-            heroCard.topAnchor.constraint(equalTo: topAnchor, constant: 6),
-            heroCard.heightAnchor.constraint(equalToConstant: 96),
+            heroCard.topAnchor.constraint(equalTo: topAnchor, constant: 8),
 
             heroClipView.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor),
             heroClipView.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor),
@@ -2146,11 +2150,14 @@ private final class GuidesHeroHeaderView: UIView {
             heroIconView.centerYAnchor.constraint(equalTo: heroIconBadge.centerYAnchor),
 
             titleStack.centerXAnchor.constraint(equalTo: heroClipView.centerXAnchor),
+            titleStack.leadingAnchor.constraint(greaterThanOrEqualTo: heroClipView.leadingAnchor, constant: 14),
+            titleStack.trailingAnchor.constraint(lessThanOrEqualTo: heroClipView.trailingAnchor, constant: -14),
             titleStack.topAnchor.constraint(equalTo: heroClipView.topAnchor, constant: 16),
 
-            subLabel.topAnchor.constraint(equalTo: titleStack.bottomAnchor, constant: 6),
-            subLabel.leadingAnchor.constraint(equalTo: heroClipView.leadingAnchor, constant: 14),
-            subLabel.trailingAnchor.constraint(equalTo: heroClipView.trailingAnchor, constant: -14),
+            subLabel.topAnchor.constraint(equalTo: titleStack.bottomAnchor, constant: 7),
+            subLabel.leadingAnchor.constraint(equalTo: heroClipView.leadingAnchor, constant: 16),
+            subLabel.trailingAnchor.constraint(equalTo: heroClipView.trailingAnchor, constant: -16),
+            subLabel.bottomAnchor.constraint(equalTo: heroClipView.bottomAnchor, constant: -16),
 
             sectionIconBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
             sectionIconBox.topAnchor.constraint(equalTo: heroCard.bottomAnchor, constant: 18),
@@ -2161,6 +2168,7 @@ private final class GuidesHeroHeaderView: UIView {
             sectionIconView.centerYAnchor.constraint(equalTo: sectionIconBox.centerYAnchor),
 
             sectionTitleLabel.leadingAnchor.constraint(equalTo: sectionIconBox.trailingAnchor, constant: 8),
+            sectionTitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: countBadgeButton.leadingAnchor, constant: -8),
             sectionTitleLabel.centerYAnchor.constraint(equalTo: sectionIconBox.centerYAnchor),
 
             underlineView.leadingAnchor.constraint(equalTo: sectionIconBox.leadingAnchor),
@@ -3119,7 +3127,6 @@ private final class GuideArticleDetailViewController: UIViewController {
     private let heroCard = UIView()
     private let heroClipView = UIView()
     private let heroGradient = CAGradientLayer()
-    private var floatingBackButton: UIButton!
 
     #if !os(tvOS)
     override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -3168,7 +3175,6 @@ private final class GuideArticleDetailViewController: UIViewController {
         setupHeroHeader()
         setupSectionHeader()
         buildArticleContent()
-        setupFloatingBackButton()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -3201,13 +3207,13 @@ private final class GuideArticleDetailViewController: UIViewController {
         scrollView.backgroundColor = .clear
         scrollView.showsVerticalScrollIndicator = true
         scrollView.alwaysBounceVertical = true
-        scrollView.contentInset = UIEdgeInsets(top: 46, left: 0, bottom: 50, right: 0)
+        scrollView.contentInset = UIEdgeInsets(top: 10, left: 0, bottom: 44, right: 0)
 
         contentStackView.translatesAutoresizingMaskIntoConstraints = false
         contentStackView.axis = .vertical
         contentStackView.spacing = 16
         contentStackView.isLayoutMarginsRelativeArrangement = true
-        contentStackView.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 24, trailing: 16)
+        contentStackView.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 24, trailing: 16)
 
         scrollView.addSubview(contentStackView)
         view.addSubview(scrollView)
@@ -3259,22 +3265,23 @@ private final class GuideArticleDetailViewController: UIViewController {
         decorCircle.isUserInteractionEnabled = false
         heroClipView.addSubview(decorCircle)
 
-        let badgePill = UILabel()
+        let badgePill = GuidePillTagLabel()
         badgePill.translatesAutoresizingMaskIntoConstraints = false
-        badgePill.text = "  ✦ CHỦ ĐỀ #\(article.orderNumber)  "
+        badgePill.textInsets = UIEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+        badgePill.text = "✦ CHỦ ĐỀ #\(article.orderNumber)"
         badgePill.font = UIFont.systemFont(ofSize: 11.5, weight: .heavy)
         badgePill.textColor = SourcesCSSTheme.heroBlue
         badgePill.backgroundColor = SourcesCSSTheme.heroPillBg
-        badgePill.layer.cornerRadius = 10
+        badgePill.layer.cornerRadius = 11
         badgePill.layer.masksToBounds = true
 
         let titleLabel = UILabel()
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.text = article.title
-        if let roundedDesc = UIFont.systemFont(ofSize: 21, weight: .heavy).fontDescriptor.withDesign(.rounded) {
-            titleLabel.font = UIFont(descriptor: roundedDesc, size: 21)
+        if let roundedDesc = UIFont.systemFont(ofSize: 20, weight: .heavy).fontDescriptor.withDesign(.rounded) {
+            titleLabel.font = UIFont(descriptor: roundedDesc, size: 20)
         } else {
-            titleLabel.font = UIFont.systemFont(ofSize: 21, weight: .heavy)
+            titleLabel.font = UIFont.systemFont(ofSize: 20, weight: .heavy)
         }
         titleLabel.textColor = SourcesCSSTheme.white
         titleLabel.textAlignment = .center
@@ -3284,17 +3291,8 @@ private final class GuideArticleDetailViewController: UIViewController {
         titleLabel.layer.shadowRadius = 4
         titleLabel.layer.shadowOpacity = 0.28
 
-        let subLabel = UILabel()
-        subLabel.translatesAutoresizingMaskIntoConstraints = false
-        subLabel.text = "Mọi cách khắc phục không đảm bảo thành công 100%, bạn cần kiên nhẫn và thực hiện lại nhiều lần."
-        subLabel.font = UIFont.systemFont(ofSize: 13, weight: .semibold)
-        subLabel.textColor = SourcesCSSTheme.white.withAlphaComponent(0.95)
-        subLabel.textAlignment = .center
-        subLabel.numberOfLines = 0
-
         heroClipView.addSubview(badgePill)
         heroClipView.addSubview(titleLabel)
-        heroClipView.addSubview(subLabel)
         heroCard.addSubview(heroClipView)
 
         NSLayoutConstraint.activate([
@@ -3309,17 +3307,12 @@ private final class GuideArticleDetailViewController: UIViewController {
             decorCircle.topAnchor.constraint(equalTo: heroClipView.topAnchor, constant: -45),
 
             badgePill.centerXAnchor.constraint(equalTo: heroClipView.centerXAnchor),
-            badgePill.topAnchor.constraint(equalTo: heroClipView.topAnchor, constant: 15),
-            badgePill.heightAnchor.constraint(equalToConstant: 22),
+            badgePill.topAnchor.constraint(equalTo: heroClipView.topAnchor, constant: 16),
 
-            titleLabel.topAnchor.constraint(equalTo: badgePill.bottomAnchor, constant: 8),
-            titleLabel.leadingAnchor.constraint(equalTo: heroClipView.leadingAnchor, constant: 16),
-            titleLabel.trailingAnchor.constraint(equalTo: heroClipView.trailingAnchor, constant: -16),
-
-            subLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 6),
-            subLabel.leadingAnchor.constraint(equalTo: heroClipView.leadingAnchor, constant: 16),
-            subLabel.trailingAnchor.constraint(equalTo: heroClipView.trailingAnchor, constant: -16),
-            subLabel.bottomAnchor.constraint(equalTo: heroClipView.bottomAnchor, constant: -16)
+            titleLabel.topAnchor.constraint(equalTo: badgePill.bottomAnchor, constant: 10),
+            titleLabel.leadingAnchor.constraint(equalTo: heroClipView.leadingAnchor, constant: 18),
+            titleLabel.trailingAnchor.constraint(equalTo: heroClipView.trailingAnchor, constant: -18),
+            titleLabel.bottomAnchor.constraint(equalTo: heroClipView.bottomAnchor, constant: -18)
         ])
 
         contentStackView.addArrangedSubview(heroCard)
@@ -3533,49 +3526,10 @@ private final class GuideArticleDetailViewController: UIViewController {
         return attr
     }
 
-    private func setupFloatingBackButton() {
-        let btn = UIButton(type: .system)
-        btn.translatesAutoresizingMaskIntoConstraints = false
-
-        let config = UIImage.SymbolConfiguration(pointSize: 15, weight: .bold)
-        btn.setImage(UIImage(systemName: "chevron.left", withConfiguration: config), for: .normal)
-        btn.tintColor = SourcesCSSTheme.blue
-        btn.backgroundColor = SourcesCSSTheme.cardBackground.withAlphaComponent(0.95)
-
-        btn.layer.cornerRadius = 18
-        btn.layer.borderWidth = 1.0
-        btn.layer.borderColor = SourcesCSSTheme.border.resolvedColor(with: traitCollection).cgColor
-        btn.layer.shadowColor = UIColor.black.cgColor
-        btn.layer.shadowOffset = CGSize(width: 0, height: 2)
-        btn.layer.shadowRadius = 6
-        btn.layer.shadowOpacity = 0.16
-
-        btn.addTarget(self, action: #selector(handleBackButtonTap), for: .touchUpInside)
-        view.addSubview(btn)
-
-        NSLayoutConstraint.activate([
-            btn.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            btn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
-            btn.widthAnchor.constraint(equalToConstant: 36),
-            btn.heightAnchor.constraint(equalToConstant: 36)
-        ])
-
-        self.floatingBackButton = btn
-    }
-
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
-            floatingBackButton?.layer.borderColor = SourcesCSSTheme.border.resolvedColor(with: traitCollection).cgColor
             heroCard.layer.shadowColor = SourcesCSSTheme.blue.resolvedColor(with: traitCollection).cgColor
-        }
-    }
-
-    @objc private func handleBackButtonTap() {
-        if let nav = navigationController, nav.viewControllers.count > 1 {
-            nav.popViewController(animated: true)
-        } else {
-            dismiss(animated: true)
         }
     }
 }
@@ -3643,10 +3597,16 @@ final class SourcesViewController: UICollectionViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        if let header = guidesTableView.tableHeaderView {
-            let targetHeight: CGFloat = 158
-            if header.frame.height != targetHeight || header.frame.width != guidesTableView.bounds.width {
-                header.frame = CGRect(x: 0, y: 0, width: guidesTableView.bounds.width, height: targetHeight)
+        if let header = guidesTableView.tableHeaderView, guidesTableView.bounds.width > 0 {
+            let targetWidth = guidesTableView.bounds.width
+            let fittingSize = header.systemLayoutSizeFitting(
+                CGSize(width: targetWidth, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            )
+            let targetHeight = ceil(fittingSize.height)
+            if abs(header.frame.height - targetHeight) > 0.5 || abs(header.frame.width - targetWidth) > 0.5 {
+                header.frame = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
                 guidesTableView.tableHeaderView = header
             }
         }
@@ -3957,11 +3917,17 @@ extension SourcesViewController: UITableViewDataSource, UITableViewDelegate {
         }
 
         let detailVC = GuideArticleDetailViewController(article: selectedArticle)
-        if let nav = self.navigationController {
-            nav.pushViewController(detailVC, animated: true)
-        } else {
-            self.present(detailVC, animated: true)
+        #if !os(tvOS)
+        detailVC.modalPresentationStyle = .pageSheet
+        if #available(iOS 15.0, *) {
+            if let sheet = detailVC.sheetPresentationController {
+                sheet.detents = [.large()]
+                sheet.prefersGrabberVisible = true
+                sheet.preferredCornerRadius = 24
+            }
         }
+        #endif
+        self.present(detailVC, animated: true)
     }
 }
 
