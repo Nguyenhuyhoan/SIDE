@@ -340,13 +340,17 @@ func minimuxerStop() async throws {
     #endif
 }
 
-func installProvisioningProfiles(_ profileData: Data) async throws {
+func installProvisioningProfiles(_ profileData: Data, allowInternalRetry: Bool = true) async throws {
     defer { debugLog("[SideStore] installProvisioningProfiles(profileData) completed") }
     #if targetEnvironment(simulator)
     debugLog("[SideStore] installProvisioningProfiles(profileData) is no-op on simulator")
     #else
     debugLog("[SideStore] installProvisioningProfiles(profileData) invoked")
-    try await withRemotePairingRetry {
+    if allowInternalRetry {
+        try await withRemotePairingRetry {
+            try await minimuxer.core.installProvisioningProfile(profile: profileData)
+        }
+    } else {
         try await minimuxer.core.installProvisioningProfile(profile: profileData)
     }
     #endif
@@ -442,7 +446,7 @@ private func extractUDIDFromActivePairingFile() -> String? {
 }
 
 @discardableResult
-func fetchUDID(forceLive: Bool = false) async throws -> String {
+func fetchUDID(forceLive: Bool = false, allowInternalRetry: Bool = true) async throws -> String {
     defer { debugLog("[SideStore] fetchUDID() completed") }
     #if targetEnvironment(simulator)
     debugLog("[SideStore] fetchUDID() is no-op on simulator")
@@ -452,7 +456,7 @@ func fetchUDID(forceLive: Bool = false) async throws -> String {
     debugLog("[SideStore] fetchUDID() invoked (forceLive: \(forceLive))")
 
     if forceLive {
-        return try await withRemotePairingRetry {
+        let fetchLive: () async throws -> String = {
             let udid = try await minimuxer.core.fetchUDID()
             let clean = udid.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !clean.isEmpty else {
@@ -460,6 +464,11 @@ func fetchUDID(forceLive: Bool = false) async throws -> String {
             }
             Keychain.shared.deviceUDID = clean
             return clean
+        }
+        if allowInternalRetry {
+            return try await withRemotePairingRetry(fetchLive)
+        } else {
+            return try await fetchLive()
         }
     }
 
