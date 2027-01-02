@@ -639,7 +639,14 @@ private enum NetworkRouteStabilizer
 
         let startTime = CFAbsoluteTimeGetCurrent()
 
-        try? await Task.sleep(nanoseconds: 350_000_000)
+        // Chờ rất ngắn chỉ để nhận snapshot NWPath đầu tiên thay vì ngủ cứng 350ms.
+        let initialPathDeadline = startTime + 0.06
+        while box.path == nil && CFAbsoluteTimeGetCurrent() < initialPathDeadline && !Task.isCancelled
+        {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        var sawTransition = false
 
         while (CFAbsoluteTimeGetCurrent() - startTime) < maxWaitSeconds
         {
@@ -654,11 +661,14 @@ private enum NetworkRouteStabilizer
             let elapsed = CFAbsoluteTimeGetCurrent() - startTime
 
             if (cellularDropped && tunnels.hasLocalDevVPN)
-                || (tunnels.hasLocalDevVPN && elapsed >= 2.0)
-                || (cellularDropped && wifiSatisfied && elapsed >= 2.8)
+                || (tunnels.hasLocalDevVPN && elapsed >= 1.6)
+                || (cellularDropped && wifiSatisfied && elapsed >= 2.2)
             {
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                debugLog("[NetworkRouteStabilizer] Route settled cleanly in \(String(format: "%.2fs", CFAbsoluteTimeGetCurrent() - startTime))")
+                if sawTransition
+                {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                }
+                debugLog("[NetworkRouteStabilizer] Route settled cleanly in \(String(format: "%.2fs", CFAbsoluteTimeGetCurrent() - startTime)) (transition=\(sawTransition))")
                 return RouteSnapshot(
                     isSatisfied: wifiSatisfied || tunnels.hasLocalDevVPN,
                     usesWifi: wifiSatisfied,
@@ -667,10 +677,13 @@ private enum NetworkRouteStabilizer
                 )
             }
 
-            if cellularDropped && tunnels.hasAnyActiveTunnel && elapsed >= 1.8
+            if cellularDropped && tunnels.hasAnyActiveTunnel && elapsed >= 1.4
             {
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                debugLog("[NetworkRouteStabilizer] Custom tunnel route settled in \(String(format: "%.2fs", CFAbsoluteTimeGetCurrent() - startTime))")
+                if sawTransition
+                {
+                    try? await Task.sleep(nanoseconds: 80_000_000)
+                }
+                debugLog("[NetworkRouteStabilizer] Custom tunnel route settled in \(String(format: "%.2fs", CFAbsoluteTimeGetCurrent() - startTime)) (transition=\(sawTransition))")
                 return RouteSnapshot(
                     isSatisfied: wifiSatisfied || tunnels.hasAnyActiveTunnel,
                     usesWifi: wifiSatisfied,
@@ -679,7 +692,8 @@ private enum NetworkRouteStabilizer
                 )
             }
 
-            try? await Task.sleep(nanoseconds: 150_000_000)
+            sawTransition = true
+            try? await Task.sleep(nanoseconds: 70_000_000)
         }
 
         debugLog("[NetworkRouteStabilizer] Reached maxWaitSeconds (\(maxWaitSeconds)s), proceeding")
@@ -875,11 +889,22 @@ private enum ShortcutRefreshAuditRecorder
         }
     }
 
-    static func recordStage2Success(stage1Timestamp: TimeInterval = 0) async
+    static func recordStage2Success(
+        stage1Timestamp: TimeInterval = 0,
+        in existingContext: NSManagedObjectContext? = nil
+    ) async
     {
-        try? await DatabaseManager.shared.start()
-        let bgContext = DatabaseManager.shared.persistentContainer.newBackgroundContext()
-        bgContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+        let bgContext: NSManagedObjectContext
+        if let existingContext
+        {
+            bgContext = existingContext
+        }
+        else
+        {
+            try? await DatabaseManager.shared.start()
+            bgContext = DatabaseManager.shared.persistentContainer.newBackgroundContext()
+            bgContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+        }
         let now = Date()
 
         await bgContext.perform {
@@ -2387,7 +2412,7 @@ struct RefreshAllAppsIntent: AppIntent, CustomIntentMigratedAppIntent, Predictab
         let hasFreshStage1Token = stagedTimestamp > 0 && (nowTimestamp - stagedTimestamp) < 180.0
         let hasMemoryStagedBatches = CellularRefreshManager.shared.hasRecentStagedBatches
             && !CellularRefreshManager.shared.stagedBatches.isEmpty
-        let persistedDiskItems = hasFreshStage1Token
+        let persistedDiskItems = (hasFreshStage1Token && !hasMemoryStagedBatches)
             ? Stage1DiskPersistence.loadValidItems(maxAgeSeconds: 180.0, now: nowTimestamp)
             : nil
 
@@ -2699,6 +2724,13 @@ private extension RefreshAllAppsIntent
 
         let stage2StartTime = CFAbsoluteTimeGetCurrent()
 
+        // Khởi động CoreData và Boot song song ngay trong lúc chờ tuyến VPN ổn định.
+        let stage2BootTask = Task(priority: .userInitiated) { () throws -> Void in
+            try await DatabaseManager.shared.start()
+            await AppBootManager.shared.performBootSequence()
+        }
+        defer { stage2BootTask.cancel() }
+
         let settleSnapshot = await NetworkRouteStabilizer.waitForPostCellularVPNSettle(maxWaitSeconds: 7.0)
         try Task.checkCancellation()
         guard lease.isActive else { throw CancellationError() }
@@ -2711,12 +2743,16 @@ private extension RefreshAllAppsIntent
             )
         }
 
-        try await DatabaseManager.shared.start()
-        await AppBootManager.shared.performBootSequence()
-        await minimuxer.network.refreshEndpoint()
-        _ = await CellularRefreshManager.shared.waitForMinimuxerReady(timeout: 3.5)
+        try await stage2BootTask.value
         try Task.checkCancellation()
         guard lease.isActive else { throw CancellationError() }
+
+        // Kiểm tra Minimuxer sẵn sàng song song với bước ánh xạ InstalledApp trong CoreData.
+        let muxerReadyTask = Task<Bool, Never>(priority: .userInitiated) {
+            await minimuxer.network.refreshEndpoint()
+            return await CellularRefreshManager.shared.waitForMinimuxerReady(timeout: 3.5)
+        }
+        defer { muxerReadyTask.cancel() }
 
         let completedTracker = LockedStringSet()
 
@@ -2773,11 +2809,16 @@ private extension RefreshAllAppsIntent
             }
         }
 
+        let isMinimuxerReady = await muxerReadyTask.value
+        try Task.checkCancellation()
+        guard lease.isActive else { throw CancellationError() }
+
         let injectContext = StandaloneOperationContext(steps: .injectBatchProfiles, dbBackgroundContext: dbContext)
         let injectOp = try InjectBatchProfilesOperation(
             batches: batches,
             context: injectContext,
             skipCellularToggle: true,
+            minimuxerAlreadyReady: isMinimuxerReady,
             onAppCompleted: { bundleID in
                 completedTracker.insert(bundleID)
             }
@@ -2793,7 +2834,10 @@ private extension RefreshAllAppsIntent
 
             if didCommitCleanly
             {
-                await ShortcutRefreshAuditRecorder.recordStage2Success(stage1Timestamp: stage1Timestamp)
+                await ShortcutRefreshAuditRecorder.recordStage2Success(
+                    stage1Timestamp: stage1Timestamp,
+                    in: dbContext
+                )
 
                 if let sideStoreApp = batches.first(where: { $0.app?.bundleIdentifier == StoreApp.altstoreAppID || $0.bundleID == StoreApp.altstoreAppID || $0.bundleID.isAltStoreAppID })?.app
                 {
