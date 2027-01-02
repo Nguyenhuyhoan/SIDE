@@ -16,18 +16,35 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
     static let failingAppNameErrorKey = "SideStoreFailingAppName"
     static let errorDomain = "SideStore.ProfileInjectionError"
 
+    private struct PreparedBatch: @unchecked Sendable {
+        let batch: PendingProfileBatch
+        let isSelf: Bool
+        let uniquePayloads: [Data]
+        let parsedProfiles: [(data: Data, profile: ALTProvisioningProfile)]
+        let dbContext: NSManagedObjectContext
+        let existingAppObjectID: NSManagedObjectID?
+    }
+
+    private struct CompletedInjectionRecord: @unchecked Sendable {
+        let prepared: PreparedBatch
+        let injectedDate: Date
+    }
+
     let batches: [PendingProfileBatch]
     let skipCellularToggle: Bool
+    let minimuxerAlreadyReady: Bool
     var onAppCompleted: (@Sendable (String) -> Void)?
 
     init(
         batches: [PendingProfileBatch],
         context: StandaloneOperationContext,
         skipCellularToggle: Bool = false,
+        minimuxerAlreadyReady: Bool = false,
         onAppCompleted: (@Sendable (String) -> Void)? = nil
     ) throws {
         self.batches = batches
         self.skipCellularToggle = skipCellularToggle
+        self.minimuxerAlreadyReady = minimuxerAlreadyReady
         self.onAppCompleted = onAppCompleted
         try super.init(context: context)
     }
@@ -50,50 +67,86 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
         }
 
         let sortedBatches = self.batches.sorted { b1, b2 in
-            let isB1Self = (b1.bundleID == StoreApp.altstoreAppID) || b1.bundleID.isAltStoreAppID || (b1.bundleID == Bundle.main.bundleIdentifier)
-            let isB2Self = (b2.bundleID == StoreApp.altstoreAppID) || b2.bundleID.isAltStoreAppID || (b2.bundleID == Bundle.main.bundleIdentifier)
+            let isB1Self = Self.isSelfBundleID(b1.bundleID)
+            let isB2Self = Self.isSelfBundleID(b2.bundleID)
             if isB1Self != isB2Self {
                 return !isB1Self
             }
             return false
         }
 
-        self.debugLog("[InjectBatchProfilesOperation] Running batch injection for \(sortedBatches.count) app(s)")
+        // Pre-parse toàn bộ profile trước khi tắt 4G để vòng tiêm loopback không bị khựng bởi CMS parsing hay ghi đĩa.
+        let preparedBatches: [PreparedBatch] = sortedBatches.compactMap { batch in
+            guard !batch.profiles.isEmpty else { return nil }
+            var uniquePayloads: [Data] = []
+            uniquePayloads.reserveCapacity(batch.profiles.count)
+            var seenPayloads = Set<Data>()
+            for data in batch.profiles where !data.isEmpty {
+                if seenPayloads.insert(data).inserted {
+                    uniquePayloads.append(data)
+                }
+            }
+            guard !uniquePayloads.isEmpty else { return nil }
+
+            var parsedProfiles: [(data: Data, profile: ALTProvisioningProfile)] = []
+            parsedProfiles.reserveCapacity(uniquePayloads.count)
+            for data in uniquePayloads {
+                if let parsed = try? ALTProvisioningProfile(data: data) {
+                    parsedProfiles.append((data: data, profile: parsed))
+                }
+            }
+
+            return PreparedBatch(
+                batch: batch,
+                isSelf: Self.isSelfBundleID(batch.bundleID),
+                uniquePayloads: uniquePayloads,
+                parsedProfiles: parsedProfiles,
+                dbContext: batch.app?.managedObjectContext ?? self.context.dbBackgroundContext,
+                existingAppObjectID: batch.app?.objectID
+            )
+        }
+
+        guard !preparedBatches.isEmpty else {
+            self.debugLog("[InjectBatchProfilesOperation] No valid profile payloads to inject, skipping")
+            return
+        }
+
+        self.debugLog("[InjectBatchProfilesOperation] Running zero-gap batch injection for \(preparedBatches.count) app(s)")
 
         let didTurnOffAndReset = self.skipCellularToggle
             ? false
             : await CellularRefreshManager.shared.turnOffDataIfNeeded()
 
         let isAutomated = AutomatedExecutionScope.hasActiveAutomatedSession
+        var pendingDBRecords: [CompletedInjectionRecord] = []
+        pendingDBRecords.reserveCapacity(preparedBatches.count)
 
         do {
-            if !didTurnOffAndReset {
+            if !didTurnOffAndReset && !self.minimuxerAlreadyReady {
                 var isReady = false
-                if self.skipCellularToggle {
-                    if (try? await fetchUDID(forceLive: true)) != nil {
-                        self.debugLog("[InjectBatchProfilesOperation] Minimuxer session already live; skipping redundant reset.")
-                        isReady = true
-                    }
+                if (try? await fetchUDID(forceLive: true)) != nil {
+                    self.debugLog("[InjectBatchProfilesOperation] Minimuxer session already live; skipping redundant reset.")
+                    isReady = true
                 }
 
                 if !isReady {
                     resetRemotePairingPortResolveThrottle()
                     await minimuxer.network.refreshEndpoint()
                     let firstTimeout: TimeInterval = isAutomated
-                        ? OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 2.6, minimum: 1.4, reserveAfter: 3.5)
-                        : 3.5
+                        ? OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 2.4, minimum: 1.3, reserveAfter: 3.5)
+                        : 3.2
                     isReady = await CellularRefreshManager.shared.resetAndPrepareMinimuxer(timeout: firstTimeout)
                 }
 
-                if !isReady && (!isAutomated || OvernightRefreshBudgetClock.shared.hasAtLeast(4.2)) {
+                if !isReady && (!isAutomated || OvernightRefreshBudgetClock.shared.hasAtLeast(4.0)) {
                     try Task.checkCancellation()
-                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    try? await Task.sleep(nanoseconds: 120_000_000)
                     try Task.checkCancellation()
                     resetRemotePairingPortResolveThrottle()
                     await minimuxer.network.refreshEndpoint()
                     let secondTimeout: TimeInterval = isAutomated
-                        ? OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 2.2, minimum: 1.2, reserveAfter: 2.4)
-                        : 2.8
+                        ? OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 2.0, minimum: 1.1, reserveAfter: 2.2)
+                        : 2.6
                     isReady = await CellularRefreshManager.shared.resetAndPrepareMinimuxer(timeout: secondTimeout)
                 }
 
@@ -109,23 +162,26 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
 
             let maxAttempts = 3
 
-            for batch in sortedBatches {
+            for prepared in preparedBatches {
                 try Task.checkCancellation()
-                guard !batch.profiles.isEmpty else { continue }
-                self.debugLog("[InjectBatchProfilesOperation] Installing \(batch.profiles.count) profile(s) for \(batch.bundleID)...")
 
-                let dbContext = batch.app?.managedObjectContext ?? self.context.dbBackgroundContext
-                let targetBundleID = batch.bundleID
-                let existingAppObjectID = batch.app?.objectID
+                // Lưu DB một lần cho toàn bộ app khác trước khi chạm vào profile của chính SideStore.
+                if prepared.isSelf && !pendingDBRecords.isEmpty {
+                    await self.commitCompletedRecords(pendingDBRecords)
+                    pendingDBRecords.removeAll(keepingCapacity: true)
+                }
 
-                for profileData in batch.profiles {
+                let targetBundleID = prepared.batch.bundleID
+                self.debugLog("[InjectBatchProfilesOperation] Installing \(prepared.uniquePayloads.count) profile(s) for \(targetBundleID)...")
+
+                for profileData in prepared.uniquePayloads {
                     try Task.checkCancellation()
 
                     var lastError: Error?
                     for attempt in 1...maxAttempts {
                         try Task.checkCancellation()
                         do {
-                            try await installProvisioningProfiles(profileData)
+                            try await installProvisioningProfiles(profileData, allowInternalRetry: false)
                             lastError = nil
                             break
                         } catch {
@@ -133,26 +189,26 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                                 throw CancellationError()
                             }
                             lastError = error
-                            self.debugLog("[InjectBatchProfilesOperation] Attempt \(attempt)/\(maxAttempts) failed for \(batch.bundleID): \(error)")
+                            self.debugLog("[InjectBatchProfilesOperation] Attempt \(attempt)/\(maxAttempts) failed for \(targetBundleID): \(error)")
 
                             if Self.isNonRetriableInjectionError(error) {
                                 break
                             }
-                            if isAutomated && !OvernightRefreshBudgetClock.shared.hasAtLeast(3.2) {
+                            if isAutomated && !OvernightRefreshBudgetClock.shared.hasAtLeast(3.0) {
                                 self.debugLog("[InjectBatchProfilesOperation] Stopping retry early to preserve real error before overnight watchdog.")
                                 break
                             }
 
                             if attempt < maxAttempts {
-                                let backoffNanoseconds: UInt64 = (attempt == 1) ? 280_000_000 : 420_000_000
+                                let backoffNanoseconds: UInt64 = (attempt == 1) ? 140_000_000 : 260_000_000
                                 try? await Task.sleep(nanoseconds: backoffNanoseconds)
                                 try Task.checkCancellation()
 
                                 resetRemotePairingPortResolveThrottle()
                                 await minimuxer.network.refreshEndpoint()
                                 let retryTimeout: TimeInterval = isAutomated
-                                    ? OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 2.0, minimum: 1.0, reserveAfter: 1.8)
-                                    : 2.8
+                                    ? OvernightRefreshBudgetClock.shared.clampedTimeout(ideal: 1.8, minimum: 1.0, reserveAfter: 1.6)
+                                    : 2.5
                                 _ = await CellularRefreshManager.shared.resetAndPrepareMinimuxer(timeout: retryTimeout)
                             }
                         }
@@ -161,8 +217,8 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                     if let error = lastError {
                         let resolvedAppName = await self.resolveAppName(
                             bundleID: targetBundleID,
-                            existingObjectID: existingAppObjectID,
-                            in: dbContext
+                            existingObjectID: prepared.existingAppObjectID,
+                            in: prepared.dbContext
                         )
                         throw self.enrichAppInjectionError(
                             error,
@@ -172,17 +228,67 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                     }
                 }
 
-                let certStatus = batch.certStatus
-                let profilePayloads = batch.profiles
-                let injectedDate = Date()
+                pendingDBRecords.append(
+                    CompletedInjectionRecord(prepared: prepared, injectedDate: Date())
+                )
+                self.onAppCompleted?(targetBundleID)
+                self.debugLog("[InjectBatchProfilesOperation] Successfully injected \(targetBundleID)")
+            }
 
-                await dbContext.perform {
-                    if (dbContext.mergePolicy as AnyObject) === (NSErrorMergePolicy as AnyObject) {
-                        dbContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
-                    }
+            if !pendingDBRecords.isEmpty {
+                await self.commitCompletedRecords(pendingDBRecords)
+                pendingDBRecords.removeAll()
+            }
+
+            if !self.skipCellularToggle {
+                await CellularRefreshManager.shared.turnOnDataIfNeeded()
+            }
+        } catch {
+            if !pendingDBRecords.isEmpty {
+                await self.commitCompletedRecords(pendingDBRecords)
+                pendingDBRecords.removeAll()
+            }
+            if !self.skipCellularToggle {
+                await CellularRefreshManager.shared.turnOnDataIfNeeded()
+            }
+            throw error
+        }
+
+        self.debugLog("[InjectBatchProfilesOperation] Batch profile injection completed for all \(preparedBatches.count) app(s)")
+        self.setProgress(100)
+    }
+
+    private static func isSelfBundleID(_ bundleID: String) -> Bool {
+        bundleID == StoreApp.altstoreAppID || bundleID.isAltStoreAppID || bundleID == Bundle.main.bundleIdentifier
+    }
+
+    private func commitCompletedRecords(_ records: [CompletedInjectionRecord]) async {
+        guard !records.isEmpty else { return }
+
+        var groupedContexts: [NSManagedObjectContext] = []
+        var groupedRecords: [ObjectIdentifier: [CompletedInjectionRecord]] = [:]
+
+        for record in records {
+            let ctxID = ObjectIdentifier(record.prepared.dbContext)
+            if groupedRecords[ctxID] == nil {
+                groupedContexts.append(record.prepared.dbContext)
+            }
+            groupedRecords[ctxID, default: []].append(record)
+        }
+
+        for dbContext in groupedContexts {
+            guard let ctxRecords = groupedRecords[ObjectIdentifier(dbContext)], !ctxRecords.isEmpty else { continue }
+            await dbContext.perform {
+                if (dbContext.mergePolicy as AnyObject) === (NSErrorMergePolicy as AnyObject) {
+                    dbContext.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy
+                }
+
+                for record in ctxRecords {
+                    let prepared = record.prepared
+                    let targetBundleID = prepared.batch.bundleID
 
                     let appToUpdate: InstalledApp?
-                    if let objectID = existingAppObjectID,
+                    if let objectID = prepared.existingAppObjectID,
                        let existingApp = try? dbContext.existingObject(with: objectID) as? InstalledApp {
                         appToUpdate = existingApp
                     } else {
@@ -198,65 +304,42 @@ final class InjectBatchProfilesOperation: BaseStandaloneOperation<StandaloneOper
                             ?? InstalledApp.first(satisfying: fallbackPredicate, in: dbContext)
                     }
 
-                    if let installedApp = appToUpdate {
-                        var parsedProfiles: [(data: Data, profile: ALTProvisioningProfile)] = []
-                        parsedProfiles.reserveCapacity(profilePayloads.count)
-                        for data in profilePayloads {
-                            if let parsed = try? ALTProvisioningProfile(data: data) {
-                                parsedProfiles.append((data: data, profile: parsed))
+                    guard let installedApp = appToUpdate else { continue }
+
+                    if let mainProfile = prepared.parsedProfiles.first?.profile {
+                        installedApp.update(provisioningProfile: mainProfile)
+                        installedApp.refreshedDate = record.injectedDate
+                        installedApp.expirationDate = mainProfile.expirationDate
+                    }
+
+                    if prepared.parsedProfiles.count > 1 {
+                        var byAppIdentifierSuffix: [String: ALTProvisioningProfile] = [:]
+                        for item in prepared.parsedProfiles.dropFirst() {
+                            if let appID = Self.extractBundleIDFromMobileProvision(item.data) {
+                                byAppIdentifierSuffix[appID] = item.profile
                             }
                         }
-
-                        if let mainProfile = parsedProfiles.first?.profile {
-                            installedApp.update(provisioningProfile: mainProfile)
-                            installedApp.refreshedDate = injectedDate
-                            installedApp.expirationDate = mainProfile.expirationDate
-                        }
-
-                        if parsedProfiles.count > 1 {
-                            var byAppIdentifierSuffix: [String: ALTProvisioningProfile] = [:]
-                            for item in parsedProfiles.dropFirst() {
-                                if let appID = Self.extractBundleIDFromMobileProvision(item.data) {
-                                    byAppIdentifierSuffix[appID] = item.profile
-                                }
-                            }
-                            for installedExtension in installedApp.appExtensions {
-                                if let extProfile = byAppIdentifierSuffix[installedExtension.bundleIdentifier] {
-                                    installedExtension.update(provisioningProfile: extProfile)
-                                }
-                            }
-                        }
-
-                        if let certStatus = certStatus {
-                            installedApp.certificateStatus = certStatus
-                        }
-
-                        if dbContext.hasChanges {
-                            do {
-                                try dbContext.save()
-                            } catch {
-                                self.debugLog("[InjectBatchProfilesOperation] Failed to save DB for \(targetBundleID): \(error)")
+                        for installedExtension in installedApp.appExtensions {
+                            if let extProfile = byAppIdentifierSuffix[installedExtension.bundleIdentifier] {
+                                installedExtension.update(provisioningProfile: extProfile)
                             }
                         }
                     }
+
+                    if let certStatus = prepared.batch.certStatus {
+                        installedApp.certificateStatus = certStatus
+                    }
                 }
 
-                self.onAppCompleted?(batch.bundleID)
-                self.debugLog("[InjectBatchProfilesOperation] Successfully processed \(batch.bundleID)")
+                if dbContext.hasChanges {
+                    do {
+                        try dbContext.save()
+                    } catch {
+                        self.debugLog("[InjectBatchProfilesOperation] Failed to batch-save DB for \(ctxRecords.count) app(s): \(error)")
+                    }
+                }
             }
-
-            if !self.skipCellularToggle {
-                await CellularRefreshManager.shared.turnOnDataIfNeeded()
-            }
-        } catch {
-            if !self.skipCellularToggle {
-                await CellularRefreshManager.shared.turnOnDataIfNeeded()
-            }
-            throw error
         }
-
-        self.debugLog("[InjectBatchProfilesOperation] Batch profile injection completed for all \(sortedBatches.count) app(s)")
-        self.setProgress(100)
     }
 
     private func resolveAppName(
