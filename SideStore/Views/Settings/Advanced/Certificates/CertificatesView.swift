@@ -188,12 +188,10 @@ struct CertificatesView: View {
                 .ignoresSafeArea()
             
             VStack(spacing: 0) {
-                topFloatingActionToolbar
-                
                 List {
                     Section {
                         heroBannerSection
-                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 8, trailing: 0))
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
                             .listRowBackground(Color.clear)
                             #if !os(tvOS)
                             .listRowSeparator(.hidden)
@@ -251,34 +249,6 @@ struct CertificatesView: View {
         #if !os(tvOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                SwiftUI.Button {
-                    viewModel.isGlobalHideActive.toggle()
-                } label: {
-                    Image(systemName: viewModel.isGlobalHideActive ? "eye.slash" : "eye")
-                        .foregroundColor(CertCSSTheme.blue)
-                }
-                .accessibilityLabel("Ẩn/Hiện thông tin nhạy cảm")
-                
-                SwiftUI.Button {
-                    showCreateSheet = true
-                } label: {
-                    Image(systemName: "plus")
-                        .foregroundColor(viewModel.team == nil ? Color.gray : CertCSSTheme.blue)
-                }
-                .accessibilityLabel("Tạo chứng chỉ")
-                .disabled(viewModel.team == nil)
-                
-                SwiftUI.Button {
-                    importCertificatesAction()
-                } label: {
-                    Image(systemName: "square.and.arrow.down")
-                        .foregroundColor(CertCSSTheme.purple)
-                }
-                .accessibilityLabel("Nhập chứng chỉ")
-            }
-        }
         .onAppear {
             guard !hasInitialLoaded else { return }
             hasInitialLoaded = true
@@ -319,7 +289,7 @@ struct CertificatesView: View {
             Text("Vui lòng nhập mật khẩu để giải mã tệp chứng chỉ.\n\nTệp: \(viewModel.currentImportFilename)")
         }
         .alert("Thành công", isPresented: $viewModel.showAlert) {
-            SwiftUI.Button("OK", role: .cancel) { viewModel.alertMessage = nil }
+            SwiftUI.Button("Đồng ý", role: .cancel) { viewModel.alertMessage = nil }
         } message: {
             Text(viewModel.alertMessage ?? "")
         }
@@ -332,7 +302,7 @@ struct CertificatesView: View {
                 }
                 SwiftUI.Button("Đóng", role: .cancel) {}
             } else {
-                SwiftUI.Button("OK", role: .cancel) {}
+                SwiftUI.Button("Đồng ý", role: .cancel) {}
             }
         } message: {
             Text(viewModel.importSummaryMessage)
@@ -379,7 +349,7 @@ struct CertificatesView: View {
         } message: {
             Text("Thiết lập mật khẩu để mã hóa và bảo vệ tệp chứng chỉ .p12 khi xuất ra ngoài.")
         }
-        .alert("Xóa khóa riêng tư (Private Key)", isPresented: $showClearKeyConfirmation) {
+        .alert("Xóa khóa riêng tư", isPresented: $showClearKeyConfirmation) {
             if let cert = certificateToClearKeyFor {
                 SwiftUI.Button("Xóa khóa", role: .destructive) {
                     viewModel.clearPrivateKey(for: cert)
@@ -389,7 +359,7 @@ struct CertificatesView: View {
             SwiftUI.Button("Hủy", role: .cancel) { certificateToClearKeyFor = nil }
         } message: {
             if let cert = certificateToClearKeyFor {
-                Text("Thao tác này sẽ xóa khóa riêng tư (Private Key) đang lưu trên máy của chứng chỉ này.\n\nTên: \(cert.name)\nSố Sê-ri: \(cert.serialNumber)")
+                Text("Thao tác này sẽ xóa khóa riêng tư đang lưu trên máy của chứng chỉ này.\n\nTên: \(cert.name)\nSố Sê-ri: \(cert.serialNumber)")
             }
         }
         #if !os(tvOS)
@@ -443,77 +413,6 @@ struct CertificatesView: View {
         }
     }
     
-    private var topFloatingActionToolbar: some View {
-        HStack(spacing: 10) {
-            Spacer()
-                .frame(width: 54)
-            
-            Spacer()
-            
-            SwiftUI.Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    viewModel.isGlobalHideActive.toggle()
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: viewModel.isGlobalHideActive ? "eye.slash.fill" : "eye.fill")
-                        .font(.system(size: 13, weight: .bold))
-                    Text(viewModel.isGlobalHideActive ? "Đang ẩn" : "Hiển thị")
-                        .font(.system(size: 12.5, weight: .bold))
-                }
-                .foregroundColor(viewModel.isGlobalHideActive ? CertCSSTheme.purple : CertCSSTheme.blue)
-                .padding(.horizontal, 12)
-                .frame(height: 34)
-                .background(CertCSSTheme.floatingPillBg)
-                .cornerRadius(17)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 17)
-                        .stroke(CertCSSTheme.border, lineWidth: 1)
-                )
-                .shadow(color: CertCSSTheme.cardShadow, radius: 6, x: 0, y: 2)
-            }
-            .buttonStyle(.plain)
-            
-            SwiftUI.Button {
-                showCreateSheet = true
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundColor(viewModel.team == nil ? Color.gray.opacity(0.5) : CertCSSTheme.blue)
-                    .frame(width: 34, height: 34)
-                    .background(CertCSSTheme.floatingPillBg)
-                    .cornerRadius(17)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 17)
-                            .stroke(CertCSSTheme.border, lineWidth: 1)
-                    )
-                    .shadow(color: CertCSSTheme.cardShadow, radius: 6, x: 0, y: 2)
-            }
-            .buttonStyle(.plain)
-            .disabled(viewModel.team == nil)
-            
-            SwiftUI.Button {
-                importCertificatesAction()
-            } label: {
-                Image(systemName: "square.and.arrow.down")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(CertCSSTheme.purple)
-                    .frame(width: 34, height: 34)
-                    .background(CertCSSTheme.floatingPillBg)
-                    .cornerRadius(17)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 17)
-                            .stroke(CertCSSTheme.border, lineWidth: 1)
-                    )
-                    .shadow(color: CertCSSTheme.cardShadow, radius: 6, x: 0, y: 2)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 6)
-    }
-    
     private var heroBannerSection: some View {
         ZStack(alignment: .topTrailing) {
             Circle()
@@ -544,18 +443,20 @@ struct CertificatesView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 10)
                 
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     SwiftUI.Button {
                         showCreateSheet = true
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 13.5, weight: .bold))
+                                .font(.system(size: 13, weight: .bold))
                             Text("Tạo mới")
-                                .font(.system(size: 12.5, weight: .bold))
+                                .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                         .foregroundColor(CertCSSTheme.heroBlue)
-                        .padding(.horizontal, 15)
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(CertCSSTheme.heroPillBg)
                         .cornerRadius(13)
@@ -572,14 +473,16 @@ struct CertificatesView: View {
                     SwiftUI.Button {
                         importCertificatesAction()
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Image(systemName: "square.and.arrow.down.fill")
-                                .font(.system(size: 13.5, weight: .bold))
+                                .font(.system(size: 13, weight: .bold))
                             Text("Nhập tệp")
-                                .font(.system(size: 12.5, weight: .bold))
+                                .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
                         .foregroundColor(CertCSSTheme.white)
-                        .padding(.horizontal, 15)
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(CertCSSTheme.white.opacity(0.22))
                         .cornerRadius(13)
@@ -587,6 +490,32 @@ struct CertificatesView: View {
                             RoundedRectangle(cornerRadius: 13)
                                 .stroke(CertCSSTheme.white.opacity(0.45), lineWidth: 1)
                         )
+                    }
+                    .buttonStyle(.plain)
+                    
+                    SwiftUI.Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            viewModel.isGlobalHideActive.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: viewModel.isGlobalHideActive ? "eye.slash.fill" : "eye.fill")
+                                .font(.system(size: 13, weight: .bold))
+                            Text(viewModel.isGlobalHideActive ? "Đang ẩn" : "Hiển thị")
+                                .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .foregroundColor(viewModel.isGlobalHideActive ? CertCSSTheme.purple : CertCSSTheme.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(viewModel.isGlobalHideActive ? CertCSSTheme.heroPillBg : CertCSSTheme.white.opacity(0.22))
+                        .cornerRadius(13)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13)
+                                .stroke(viewModel.isGlobalHideActive ? Color.white.opacity(0.28) : CertCSSTheme.white.opacity(0.45), lineWidth: 1)
+                        )
+                        .shadow(color: viewModel.isGlobalHideActive ? Color.black.opacity(0.18) : Color.clear, radius: 4, x: 0, y: 2)
                     }
                     .buttonStyle(.plain)
                 }
@@ -753,23 +682,23 @@ private struct CreateCertificateSheetView: View {
         let lower = raw.lowercased()
 
         if lower == "apple development" {
-            return forMenu ? "Phát triển Apple (Apple Development)" : "Phát triển Apple (Apple Development)"
+            return "Phát triển Apple"
         } else if lower == "apple distribution" {
-            return forMenu ? "Phân phối Apple (Apple Distribution)" : "Phân phối Apple (Apple Distribution)"
+            return "Phân phối Apple"
         } else if lower.contains("ios app development") || lower == "ios development" {
-            return forMenu ? "Phát triển ứng dụng iOS (iOS Development)" : "Phát triển ứng dụng iOS"
+            return "Phát triển ứng dụng iOS"
         } else if lower.contains("ios distribution") {
-            return forMenu ? "Phân phối iOS (App Store & Ad Hoc)" : "Phân phối iOS (App Store & Ad Hoc)"
+            return "Phân phối ứng dụng iOS"
         } else if lower == "mac development" {
-            return forMenu ? "Phát triển ứng dụng Mac (Mac Development)" : "Phát triển ứng dụng Mac"
+            return "Phát triển ứng dụng Mac"
         } else if lower == "mac app distribution" {
-            return forMenu ? "Phân phối ứng dụng Mac (Mac App Distribution)" : "Phân phối ứng dụng Mac"
+            return "Phân phối ứng dụng Mac"
         } else if lower.contains("mac installer") {
-            return forMenu ? "Bộ cài đặt Mac (Mac Installer Distribution)" : "Phân phối bộ cài đặt Mac"
+            return "Phân phối bộ cài đặt Mac"
         } else if lower.contains("developer id application") {
-            return forMenu ? "Ứng dụng Developer ID (Developer ID App)" : "Ứng dụng Developer ID"
+            return "Ứng dụng ID nhà phát triển"
         } else if lower.contains("developer id installer") {
-            return forMenu ? "Bộ cài đặt Developer ID" : "Bộ cài đặt Developer ID"
+            return "Bộ cài đặt ID nhà phát triển"
         }
 
         return raw
@@ -911,7 +840,7 @@ private struct CreateCertificateSheetView: View {
                             .shadow(color: CertCSSTheme.cardShadow, radius: 14, x: 0, y: 6)
                             
                             Text(isPaidWarningVisible
-                                ? "⚠️ Loại chứng chỉ này yêu cầu Tài khoản Nhà phát triển Apple trả phí (Paid Developer Account)."
+                                ? "⚠️ Loại chứng chỉ này yêu cầu Tài khoản Nhà phát triển Apple trả phí."
                                 : "Chạm vào tên loại chứng chỉ màu tím để đổi loại khác và đặt tên thiết bị dễ nhớ để quản lý.")
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundColor(isPaidWarningVisible ? CertCSSTheme.magenta : CertCSSTheme.subText)
