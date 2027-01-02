@@ -2329,6 +2329,207 @@ extension SettingsViewController: UINavigationControllerDelegate {
     }
 }
 
+private final class SwipeBackNavigationController: UINavigationController, UINavigationControllerDelegate, UIGestureRecognizerDelegate {
+    var onDismissCompleted: (() -> Void)?
+    private var isPushingViewController = false
+    #if !os(tvOS)
+    private var rootEdgeBackGesture: UIScreenEdgePanGestureRecognizer?
+    #endif
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.delegate = self
+        self.setNavigationBarHidden(true, animated: false)
+
+        #if !os(tvOS)
+        self.interactivePopGestureRecognizer?.delegate = self
+        self.interactivePopGestureRecognizer?.isEnabled = true
+
+        let edgePan = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleRootEdgeBackPan(_:)))
+        edgePan.edges = .left
+        edgePan.delegate = self
+        if let popGesture = self.interactivePopGestureRecognizer {
+            edgePan.require(toFail: popGesture)
+        }
+        self.view.addGestureRecognizer(edgePan)
+        self.rootEdgeBackGesture = edgePan
+        #endif
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        #if !os(tvOS)
+        self.enableNestedInteractivePopIfNeeded(in: self)
+        #endif
+    }
+
+    override func pushViewController(_ viewController: UIViewController, animated: Bool) {
+        if animated && !self.viewControllers.isEmpty {
+            self.isPushingViewController = true
+        }
+        super.pushViewController(viewController, animated: animated)
+        if let coordinator = self.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                self?.isPushingViewController = false
+            }
+        } else {
+            self.isPushingViewController = false
+        }
+    }
+
+    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        navigationController.setNavigationBarHidden(true, animated: false)
+        viewController.title = nil
+        viewController.navigationItem.title = nil
+        #if !os(tvOS)
+        viewController.navigationItem.largeTitleDisplayMode = .never
+        #endif
+        viewController.overrideUserInterfaceStyle = SettingsAppearanceMode.current.interfaceStyle
+    }
+
+    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        self.isPushingViewController = false
+        #if !os(tvOS)
+        navigationController.interactivePopGestureRecognizer?.delegate = self
+        navigationController.interactivePopGestureRecognizer?.isEnabled = true
+        self.enableNestedInteractivePopIfNeeded(in: self)
+        #endif
+    }
+
+    #if !os(tvOS)
+    private func enableNestedInteractivePopIfNeeded(in vc: UIViewController) {
+        for child in vc.children {
+            if let childNav = child as? UINavigationController, childNav.isNavigationBarHidden {
+                childNav.interactivePopGestureRecognizer?.delegate = self
+                childNav.interactivePopGestureRecognizer?.isEnabled = true
+            }
+            self.enableNestedInteractivePopIfNeeded(in: child)
+        }
+    }
+
+    private func findNestedNavWithStack(in vc: UIViewController) -> UINavigationController? {
+        for child in vc.children {
+            if let found = self.findNestedNavWithStack(in: child) {
+                return found
+            }
+            if let childNav = child as? UINavigationController, childNav.viewControllers.count > 1 {
+                return childNav
+            }
+        }
+        return nil
+    }
+
+    private func findNestedNavOwning(popGesture: UIGestureRecognizer, in vc: UIViewController) -> UINavigationController? {
+        for child in vc.children {
+            if let childNav = child as? UINavigationController,
+               childNav.interactivePopGestureRecognizer === popGesture {
+                return childNav
+            }
+            if let found = self.findNestedNavOwning(popGesture: popGesture, in: child) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    @objc private func handleRootEdgeBackPan(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard let targetView = self.view else { return }
+        let referenceView = targetView.superview ?? targetView
+        let translationX = max(0, gesture.translation(in: referenceView).x)
+        let velocityX = gesture.velocity(in: referenceView).x
+        let width = max(targetView.bounds.width, 1)
+
+        switch gesture.state {
+        case .began, .changed:
+            let progress = min(1.0, translationX / width)
+            targetView.transform = CGAffineTransform(translationX: translationX, y: 0)
+            targetView.alpha = max(0.35, 1.0 - progress * 0.55)
+
+        case .ended:
+            if translationX > 80 || velocityX > 450 {
+                if let nestedNav = self.findNestedNavWithStack(in: self) {
+                    UIView.animate(withDuration: 0.18, delay: 0, options: [.curveEaseOut]) {
+                        targetView.transform = .identity
+                        targetView.alpha = 1.0
+                    }
+                    nestedNav.popViewController(animated: true)
+                    return
+                }
+
+                let dismissCallback = self.onDismissCompleted
+                UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut]) {
+                    targetView.transform = CGAffineTransform(translationX: width, y: 0)
+                    targetView.alpha = 0.0
+                } completion: { [weak self] _ in
+                    self?.dismiss(animated: false) {
+                        self?.setViewControllers([], animated: false)
+                        dismissCallback?()
+                    }
+                }
+            } else {
+                UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.4, options: [.curveEaseOut]) {
+                    targetView.transform = .identity
+                    targetView.alpha = 1.0
+                }
+            }
+
+        case .cancelled, .failed:
+            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+                targetView.transform = .identity
+                targetView.alpha = 1.0
+            }
+
+        default:
+            break
+        }
+    }
+    #endif
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        #if !os(tvOS)
+        if gestureRecognizer === self.interactivePopGestureRecognizer {
+            return self.viewControllers.count > 1 && !self.isPushingViewController
+        }
+        if let ownerNav = self.findNestedNavOwning(popGesture: gestureRecognizer, in: self) {
+            return ownerNav.viewControllers.count > 1
+        }
+        if gestureRecognizer === self.rootEdgeBackGesture {
+            if self.viewControllers.count > 1 || self.isPushingViewController {
+                return false
+            }
+            if let nestedNav = self.findNestedNavWithStack(in: self) {
+                if !nestedNav.isNavigationBarHidden || nestedNav.interactivePopGestureRecognizer?.delegate === self {
+                    return false
+                }
+            }
+            return true
+        }
+        #endif
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        return false
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        #if !os(tvOS)
+        let isPopGesture = (gestureRecognizer === self.interactivePopGestureRecognizer)
+            || (self.findNestedNavOwning(popGesture: gestureRecognizer, in: self) != nil)
+        let isOtherPopGesture = (otherGestureRecognizer === self.interactivePopGestureRecognizer)
+            || (self.findNestedNavOwning(popGesture: otherGestureRecognizer, in: self) != nil)
+
+        if isOtherPopGesture {
+            return false
+        }
+        if isPopGesture || gestureRecognizer === self.rootEdgeBackGesture {
+            return true
+        }
+        #endif
+        return false
+    }
+}
+
 private extension SettingsViewController {
 
     private func applyAppearanceModeSelection(_ mode: SettingsAppearanceMode) {
@@ -3689,7 +3890,9 @@ private extension SettingsViewController
             sheetNav = UINavigationController(rootViewController: viewController)
         }
 
-        sheetNav.delegate = self
+        if !(sheetNav is SwipeBackNavigationController) {
+            sheetNav.delegate = self
+        }
         sheetNav.setNavigationBarHidden(true, animated: false)
         viewController.title = nil
         viewController.navigationItem.title = nil
@@ -4134,8 +4337,16 @@ extension SettingsViewController
             case .userCustomizations:
                 let vc = UIHostingController(rootView: UserCustomizationsView())
                 vc.title = nil
+                vc.navigationItem.title = nil
+                #if !os(tvOS)
+                vc.navigationItem.largeTitleDisplayMode = .never
+                #endif
                 vc.overrideUserInterfaceStyle = SettingsAppearanceMode.current.interfaceStyle
-                self.presentAsModalSheet(vc)
+                let nav = SwipeBackNavigationController(rootViewController: vc)
+                nav.onDismissCompleted = { [weak self] in
+                    self?.restoreVisibleCellsCardBackground()
+                }
+                self.presentAsModalSheet(nav)
 
             case .clearCache:
                 self.clearCache()
