@@ -4752,7 +4752,6 @@ final class SystemDiagnosticViewController: UIViewController
     private let contentStack = UIStackView()
 
     private let heroCard = DiagnosticHeroGradientView()
-    private let closeButton = UIButton(type: .system)
     private let networkPillView = UIView()
     private let networkBadgeLabel = UILabel()
 
@@ -4843,7 +4842,6 @@ final class SystemDiagnosticViewController: UIViewController
             wasNavigationBarHiddenOnEnter = self.navigationController?.isNavigationBarHidden
         }
         self.navigationController?.setNavigationBarHidden(true, animated: animated)
-        updateCloseButtonVisibility()
         updateNetworkBadge()
         applyExternalReportIfAvailable()
         (self.tabBarController as? TabBarController)?.applyVietnameseTabBarItems()
@@ -4878,22 +4876,6 @@ final class SystemDiagnosticViewController: UIViewController
             showRemediation(report.remediationTips)
         } else if let startupSummary = SystemDiagnosticEngine.shared.latestStartupAnisetteSummary {
             renderQuickServersBox(from: startupSummary)
-        }
-    }
-
-    private func updateCloseButtonVisibility()
-    {
-        let isModal = (self.presentingViewController != nil) || (self.navigationController?.presentingViewController != nil)
-        let isPushed = (self.navigationController?.viewControllers.count ?? 0) > 1
-        closeButton.isHidden = !(isModal || isPushed)
-    }
-
-    @objc private func handleCloseButtonTapped()
-    {
-        if let nav = self.navigationController, nav.viewControllers.count > 1 {
-            nav.popViewController(animated: true)
-        } else {
-            self.dismiss(animated: true)
         }
     }
 
@@ -5060,17 +5042,6 @@ final class SystemDiagnosticViewController: UIViewController
         heroStack.spacing = 7
         heroCard.addSubview(heroStack)
 
-        closeButton.translatesAutoresizingMaskIntoConstraints = false
-        let closeSymCfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .heavy)
-        closeButton.setImage(UIImage(systemName: "xmark", withConfiguration: closeSymCfg), for: .normal)
-        closeButton.tintColor = DiagnosticCSSTheme.white
-        closeButton.backgroundColor = UIColor.white.withAlphaComponent(0.20)
-        closeButton.layer.cornerRadius = 15
-        closeButton.layer.borderWidth = 1.0
-        closeButton.layer.borderColor = UIColor.white.withAlphaComponent(0.42).cgColor
-        closeButton.addTarget(self, action: #selector(handleCloseButtonTapped), for: .touchUpInside)
-        heroCard.addSubview(closeButton)
-
         NSLayoutConstraint.activate([
             iconBadge.widthAnchor.constraint(equalToConstant: 32),
             iconBadge.heightAnchor.constraint(equalToConstant: 32),
@@ -5079,11 +5050,6 @@ final class SystemDiagnosticViewController: UIViewController
             iconImageView.centerYAnchor.constraint(equalTo: iconBadge.centerYAnchor),
             iconImageView.widthAnchor.constraint(equalToConstant: 24),
             iconImageView.heightAnchor.constraint(equalToConstant: 24),
-
-            closeButton.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 12),
-            closeButton.trailingAnchor.constraint(equalTo: heroCard.trailingAnchor, constant: -12),
-            closeButton.widthAnchor.constraint(equalToConstant: 30),
-            closeButton.heightAnchor.constraint(equalToConstant: 30),
 
             heroStack.topAnchor.constraint(equalTo: heroCard.topAnchor, constant: 14),
             heroStack.leadingAnchor.constraint(equalTo: heroCard.leadingAnchor, constant: 14),
